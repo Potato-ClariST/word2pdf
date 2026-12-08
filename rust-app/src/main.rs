@@ -21,10 +21,10 @@ mod win_app {
     use windows_sys::Win32::Graphics::Gdi::{
         BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
         CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC,
-        GetDeviceCaps, InvalidateRect, ReleaseDC, RoundRect, SelectObject, SetBkColor, SetBkMode,
-        SetTextColor, UpdateWindow, CLEARTYPE_QUALITY, DEFAULT_CHARSET, DT_CENTER,
-        DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_NORMAL, HBRUSH, HDC,
-        HFONT, LOGPIXELSX, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
+        GetDeviceCaps, InvalidateRect, LineTo, MoveToEx, ReleaseDC, RoundRect, SelectObject,
+        SetBkColor, SetBkMode, SetTextColor, UpdateWindow, CLEARTYPE_QUALITY, DEFAULT_CHARSET,
+        DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_NORMAL, HBRUSH,
+        HDC, HFONT, LOGPIXELSX, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
     };
     use windows_sys::Win32::System::Com::{
         CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
@@ -69,7 +69,6 @@ mod win_app {
     const LVS_EX_DOUBLEBUFFER: u32 = 0x0001_0000;
     const ODS_SELECTED: u32 = 0x0001;
     const ODS_DISABLED: u32 = 0x0004;
-    const PS_DASH: i32 = 1;
 
     const ID_BTN_LANG: isize = 101;
     const ID_EDIT_OUT: isize = 102;
@@ -97,13 +96,13 @@ mod win_app {
     const COL_TEXT_MAIN: u32 = rgb(15, 23, 42); // #0F172A
     const COL_TEXT_SUB: u32 = rgb(51, 65, 85); // #334155
     const COL_TEXT_MUTED: u32 = rgb(100, 116, 139); // #64748B
+    const COL_ICON_MUTED: u32 = rgb(148, 163, 184); // #94A3B8
     const COL_ACCENT: u32 = rgb(194, 65, 12); // #C2410C
     const COL_ACCENT_PRESSED: u32 = rgb(154, 52, 18); // #9A3412
     const COL_EMERALD: u32 = rgb(4, 120, 87); // #047857
     const COL_AMBER: u32 = rgb(180, 83, 9); // #B45309
     const COL_RED: u32 = rgb(220, 38, 38); // #DC2626
     const COL_CANCEL_DARK: u32 = rgb(30, 41, 59); // #1E293B
-    const COL_DROP_BG: u32 = rgb(255, 251, 247); // Subtle warm white
 
     fn to_wstr(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(Some(0)).collect()
@@ -184,6 +183,32 @@ mod win_app {
         SelectObject(hdc, old_font);
     }
 
+    unsafe fn draw_upload_icon(hdc: HDC, cx: i32, cy: i32, stroke: i32, size: i32, color: u32) {
+        let pen = CreatePen(PS_SOLID as i32, stroke.max(1), color);
+        let old_pen = SelectObject(hdc, pen as *mut c_void);
+        let half = size / 2;
+        let head = (size * 30) / 100;
+        let tray_top = cy + (size * 15) / 100;
+        let tray_bot = cy + half;
+
+        // Vertical arrow shaft
+        MoveToEx(hdc, cx, cy - half + stroke, ptr::null_mut());
+        LineTo(hdc, cx, cy + (size * 22) / 100);
+        // Arrowhead left & right
+        MoveToEx(hdc, cx, cy - half, ptr::null_mut());
+        LineTo(hdc, cx - head, cy - half + head);
+        MoveToEx(hdc, cx, cy - half, ptr::null_mut());
+        LineTo(hdc, cx + head, cy - half + head);
+        // Bottom tray U-shape
+        MoveToEx(hdc, cx - half, tray_top, ptr::null_mut());
+        LineTo(hdc, cx - half, tray_bot);
+        LineTo(hdc, cx + half, tray_bot);
+        LineTo(hdc, cx + half, tray_top);
+
+        SelectObject(hdc, old_pen);
+        DeleteObject(pen as *mut c_void);
+    }
+
     #[derive(Clone, Copy)]
     struct LayoutRects {
         w: i32,
@@ -191,7 +216,14 @@ mod win_app {
         header_h: i32,
         footer_y: i32,
         settings_card: RECT,
+        lbl_out_rect: RECT,
         edit_box: RECT,
+        lbl_conflict_rect: RECT,
+        lbl_engine_rect: RECT,
+        div1_x: i32,
+        div2_x: i32,
+        div_top: i32,
+        div_bottom: i32,
         queue_card: RECT,
         queue_header_y: i32,
         queue_body: RECT,
@@ -218,14 +250,11 @@ mod win_app {
         brush_input: HBRUSH,
 
         btn_lang: HWND,
-        lbl_out: HWND,
         edit_out: HWND,
         btn_browse: HWND,
         btn_open_out: HWND,
         chk_mirror: HWND,
-        lbl_conflict: HWND,
         cmb_conflict: HWND,
-        lbl_engine_pref: HWND,
         cmb_engine: HWND,
         btn_add_files: HWND,
         btn_add_folder: HWND,
@@ -292,7 +321,6 @@ mod win_app {
             self.brush_white = CreateSolidBrush(COL_WHITE);
             self.brush_input = CreateSolidBrush(COL_INPUT_BG);
 
-            let cls_static = to_wstr("STATIC");
             let cls_button = to_wstr("BUTTON");
             let cls_edit = to_wstr("EDIT");
             let cls_combo = to_wstr("COMBOBOX");
@@ -328,7 +356,6 @@ mod win_app {
                 self.font_small,
             );
 
-            self.lbl_out = make(0, &cls_static, 0, 0, self.font_small);
             self.edit_out = make(
                 0,
                 &cls_edit,
@@ -358,7 +385,6 @@ mod win_app {
                 ID_CHK_MIRROR,
                 self.font_small,
             );
-            self.lbl_conflict = make(0, &cls_static, 0, 0, self.font_small);
             self.cmb_conflict = make(
                 0,
                 &cls_combo,
@@ -366,7 +392,6 @@ mod win_app {
                 ID_CMB_CONFLICT,
                 self.font_small,
             );
-            self.lbl_engine_pref = make(0, &cls_static, 0, 0, self.font_small);
             self.cmb_engine = make(
                 0,
                 &cls_combo,
@@ -485,14 +510,19 @@ mod win_app {
             };
 
             let row1_y = card1_top + inner_pad;
-            let lbl_out_w = self.s(98);
-            MoveWindow(self.lbl_out, pad + inner_pad, row1_y + self.s(6), lbl_out_w, self.s(20), 1);
+            let ctrl_h = self.s(30);
+            let lbl_out_w = self.s(102);
+            let lbl_out_rect = RECT {
+                left: pad + inner_pad,
+                top: row1_y,
+                right: pad + inner_pad + lbl_out_w,
+                bottom: row1_y + ctrl_h,
+            };
 
             let open_w = self.s(96);
             let browse_w = self.s(88);
-            let box_x = pad + inner_pad + lbl_out_w + self.s(6);
+            let box_x = lbl_out_rect.right + self.s(6);
             let box_w = (w - pad - inner_pad - browse_w - open_w - self.s(14) - box_x).max(self.s(160));
-            let ctrl_h = self.s(30);
 
             let edit_box = RECT {
                 left: box_x,
@@ -520,21 +550,20 @@ mod win_app {
 
             // Row 2 inside Settings card
             let row2_y = row1_y + ctrl_h + self.s(12);
-            let chk_w = self.s(188);
-            MoveWindow(self.chk_mirror, pad + inner_pad, row2_y + self.s(4), chk_w, self.s(22), 1);
+            let chk_w = self.s(192);
+            MoveWindow(self.chk_mirror, pad + inner_pad, row2_y + self.s(2), chk_w, self.s(22), 1);
 
-            let conflict_lbl_x = pad + inner_pad + chk_w + self.s(12);
-            let conflict_lbl_w = self.s(84);
-            MoveWindow(
-                self.lbl_conflict,
-                conflict_lbl_x,
-                row2_y + self.s(6),
-                conflict_lbl_w,
-                self.s(20),
-                1,
-            );
-            let cmb_conflict_x = conflict_lbl_x + conflict_lbl_w + self.s(4);
-            let cmb_conflict_w = self.s(178);
+            let div1_x = pad + inner_pad + chk_w + self.s(8);
+            let conflict_lbl_x = div1_x + self.s(10);
+            let conflict_lbl_w = self.s(92);
+            let lbl_conflict_rect = RECT {
+                left: conflict_lbl_x,
+                top: row2_y,
+                right: conflict_lbl_x + conflict_lbl_w,
+                bottom: row2_y + self.s(26),
+            };
+            let cmb_conflict_x = lbl_conflict_rect.right + self.s(4);
+            let cmb_conflict_w = self.s(188);
             MoveWindow(
                 self.cmb_conflict,
                 cmb_conflict_x,
@@ -544,12 +573,20 @@ mod win_app {
                 1,
             );
 
-            let eng_lbl_x = cmb_conflict_x + cmb_conflict_w + self.s(14);
-            let eng_lbl_w = self.s(66);
-            MoveWindow(self.lbl_engine_pref, eng_lbl_x, row2_y + self.s(6), eng_lbl_w, self.s(20), 1);
-            let cmb_eng_x = eng_lbl_x + eng_lbl_w + self.s(4);
-            let cmb_eng_w = (w - pad - inner_pad - cmb_eng_x).max(self.s(140));
+            let div2_x = cmb_conflict_x + cmb_conflict_w + self.s(12);
+            let eng_lbl_x = div2_x + self.s(12);
+            let eng_lbl_w = self.s(74);
+            let lbl_engine_rect = RECT {
+                left: eng_lbl_x,
+                top: row2_y,
+                right: eng_lbl_x + eng_lbl_w,
+                bottom: row2_y + self.s(26),
+            };
+            let cmb_eng_x = lbl_engine_rect.right + self.s(4);
+            let cmb_eng_w = (w - pad - inner_pad - cmb_eng_x).max(self.s(180));
             MoveWindow(self.cmb_engine, cmb_eng_x, row2_y + self.s(1), cmb_eng_w, self.s(140), 1);
+            let div_top = row2_y + self.s(5);
+            let div_bottom = row2_y + self.s(21);
 
             // Queue Card
             let card2_top = settings_card.bottom + self.s(12);
@@ -647,7 +684,14 @@ mod win_app {
                 header_h,
                 footer_y,
                 settings_card,
+                lbl_out_rect,
                 edit_box,
+                lbl_conflict_rect,
+                lbl_engine_rect,
+                div1_x,
+                div2_x,
+                div_top,
+                div_bottom,
                 queue_card,
                 queue_header_y,
                 queue_body,
@@ -743,7 +787,7 @@ mod win_app {
                 DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
             );
 
-            // 3. Settings Card & Custom Flat Input Border
+            // 3. Settings Card & Custom Flat Input Border + Labels + Dividers
             draw_round_box(
                 mem_dc,
                 &r.settings_card,
@@ -752,6 +796,14 @@ mod win_app {
                 COL_BORDER,
                 PS_SOLID as i32,
             );
+            draw_text_line(
+                mem_dc,
+                self.font_title,
+                if is_zh { "輸出資料夾：" } else { "Output Folder:" },
+                r.lbl_out_rect,
+                COL_TEXT_SUB,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
             draw_round_box(
                 mem_dc,
                 &r.edit_box,
@@ -759,6 +811,42 @@ mod win_app {
                 COL_INPUT_BG,
                 COL_BORDER_STRONG,
                 PS_SOLID as i32,
+            );
+            fill_solid_rect(
+                mem_dc,
+                &RECT {
+                    left: r.div1_x,
+                    top: r.div_top,
+                    right: r.div1_x + 1,
+                    bottom: r.div_bottom,
+                },
+                COL_BORDER_STRONG,
+            );
+            draw_text_line(
+                mem_dc,
+                self.font_small,
+                if is_zh { "檔案重複時：" } else { "If PDF exists:" },
+                r.lbl_conflict_rect,
+                COL_TEXT_MUTED,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            fill_solid_rect(
+                mem_dc,
+                &RECT {
+                    left: r.div2_x,
+                    top: r.div_top,
+                    right: r.div2_x + 1,
+                    bottom: r.div_bottom,
+                },
+                COL_BORDER_STRONG,
+            );
+            draw_text_line(
+                mem_dc,
+                self.font_small,
+                if is_zh { "轉檔引擎：" } else { "Engine:" },
+                r.lbl_engine_rect,
+                COL_TEXT_MUTED,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
             );
 
             // 4. Queue Card
@@ -786,7 +874,7 @@ mod win_app {
             let q_sub = if is_zh {
                 "將 .docx / .doc 檔案或資料夾拖曳至此，或點擊新增"
             } else {
-                "Drag & drop .docx / .doc files or folders anywhere"
+                "Drag & drop .docx / .doc files or click Add Files"
             };
             let q_left = r.queue_card.left + self.s(14);
             draw_text_line(
@@ -807,7 +895,7 @@ mod win_app {
                 self.font_small,
                 q_sub,
                 RECT {
-                    left: q_left + self.s(128),
+                    left: q_left + self.s(136),
                     top: r.queue_card.top,
                     right: r.queue_card.right - self.s(236),
                     bottom: r.queue_header_y,
@@ -818,7 +906,7 @@ mod win_app {
 
             // Empty drop-zone visual inside queue card
             if self.queue.is_empty() {
-                let inset = self.s(16);
+                let inset = self.s(14);
                 let dz = RECT {
                     left: r.queue_body.left + inset,
                     top: r.queue_body.top + inset,
@@ -826,8 +914,16 @@ mod win_app {
                     bottom: r.queue_body.bottom - inset,
                 };
                 if dz.bottom - dz.top > self.s(60) {
-                    draw_round_box(mem_dc, &dz, self.s(8), COL_DROP_BG, COL_BORDER_STRONG, PS_DASH);
+                    let mid_x = (dz.left + dz.right) / 2;
                     let mid_y = (dz.top + dz.bottom) / 2;
+                    draw_upload_icon(
+                        mem_dc,
+                        mid_x,
+                        mid_y - self.s(28),
+                        self.s(2),
+                        self.s(20),
+                        COL_ICON_MUTED,
+                    );
                     let dz_title = if is_zh {
                         "將 Word 檔案或資料夾拖曳到此處"
                     } else {
@@ -844,9 +940,9 @@ mod win_app {
                         dz_title,
                         RECT {
                             left: dz.left + self.s(12),
-                            top: mid_y - self.s(24),
+                            top: mid_y - self.s(6),
                             right: dz.right - self.s(12),
-                            bottom: mid_y,
+                            bottom: mid_y + self.s(18),
                         },
                         COL_TEXT_MAIN,
                         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
@@ -857,9 +953,9 @@ mod win_app {
                         dz_sub,
                         RECT {
                             left: dz.left + self.s(12),
-                            top: mid_y + self.s(4),
+                            top: mid_y + self.s(22),
                             right: dz.right - self.s(12),
-                            bottom: mid_y + self.s(26),
+                            bottom: mid_y + self.s(44),
                         },
                         COL_TEXT_MUTED,
                         DT_CENTER | DT_VCENTER | DT_SINGLELINE,
@@ -1008,8 +1104,6 @@ mod win_app {
                 },
             );
             set_text(self.btn_lang, if is_zh { "English" } else { "繁體中文" });
-
-            set_text(self.lbl_out, if is_zh { "輸出資料夾：" } else { "Output Folder:" });
             set_text(self.btn_browse, if is_zh { "瀏覽..." } else { "Browse..." });
             set_text(self.btn_open_out, if is_zh { "開啟資料夾" } else { "Open Folder" });
 
@@ -1021,8 +1115,6 @@ mod win_app {
                     "Mirror subfolder structure"
                 },
             );
-            set_text(self.lbl_conflict, if is_zh { "檔案重複時：" } else { "If PDF exists:" });
-            set_text(self.lbl_engine_pref, if is_zh { "轉檔引擎：" } else { "Engine:" });
 
             SendMessageW(self.cmb_conflict, CB_RESETCONTENT, 0, 0);
             for policy in [
@@ -1727,14 +1819,11 @@ mod win_app {
             brush_white: ptr::null_mut(),
             brush_input: ptr::null_mut(),
             btn_lang: ptr::null_mut(),
-            lbl_out: ptr::null_mut(),
             edit_out: ptr::null_mut(),
             btn_browse: ptr::null_mut(),
             btn_open_out: ptr::null_mut(),
             chk_mirror: ptr::null_mut(),
-            lbl_conflict: ptr::null_mut(),
             cmb_conflict: ptr::null_mut(),
-            lbl_engine_pref: ptr::null_mut(),
             cmb_engine: ptr::null_mut(),
             btn_add_files: ptr::null_mut(),
             btn_add_folder: ptr::null_mut(),
@@ -1755,6 +1844,18 @@ mod win_app {
         unsafe {
             SetProcessDPIAware();
             CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
+
+            let screen_dc = GetDC(ptr::null_mut());
+            let dpi = if !screen_dc.is_null() {
+                let d = GetDeviceCaps(screen_dc, LOGPIXELSX as i32);
+                ReleaseDC(ptr::null_mut(), screen_dc);
+                if d > 0 { d } else { 96 }
+            } else {
+                96
+            };
+            let init_scale = (dpi as f32 / 96.0).max(1.0);
+            let init_w = (980.0 * init_scale).round() as i32;
+            let init_h = (620.0 * init_scale).round() as i32;
 
             let icc = INITCOMMONCONTROLSEX {
                 dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
@@ -1789,8 +1890,8 @@ mod win_app {
                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
-                880,
-                590,
+                init_w,
+                init_h,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 h_instance,
