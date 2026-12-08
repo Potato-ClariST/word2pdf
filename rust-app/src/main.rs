@@ -19,19 +19,25 @@ mod win_app {
     use std::sync::Arc;
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, MAX_PATH, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
-        CreateFontW, DeleteObject, UpdateWindow, CLEARTYPE_QUALITY, COLOR_WINDOW, DEFAULT_CHARSET,
-        FW_NORMAL, HBRUSH, HFONT,
+        BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
+        CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC,
+        GetDeviceCaps, InvalidateRect, ReleaseDC, RoundRect, SelectObject, SetBkColor, SetBkMode,
+        SetTextColor, UpdateWindow, CLEARTYPE_QUALITY, DEFAULT_CHARSET, DT_CENTER,
+        DT_END_ELLIPSIS, DT_LEFT, DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_NORMAL, HBRUSH, HDC,
+        HFONT, LOGPIXELSX, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
     };
     use windows_sys::Win32::System::Com::{
         CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Controls::{
-        InitCommonControlsEx, INITCOMMONCONTROLSEX, ICC_LISTVIEW_CLASSES, ICC_PROGRESS_CLASS,
-        LVCF_SUBITEM, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS,
-        LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETCOLUMNW, LVM_SETEXTENDEDLISTVIEWSTYLE,
-        LVM_SETITEMTEXTW, LVS_EX_FULLROWSELECT, LVS_EX_GRIDLINES, LVS_REPORT, LVS_SHOWSELALWAYS,
-        LVS_SINGLESEL, PBM_SETPOS, PBM_SETRANGE32,
+        InitCommonControlsEx, CDDS_ITEMPREPAINT, CDDS_PREPAINT, CDDS_SUBITEM, CDRF_DODEFAULT,
+        CDRF_NEWFONT, CDRF_NOTIFYITEMDRAW, CDRF_NOTIFYSUBITEMDRAW, DRAWITEMSTRUCT,
+        ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, LVCF_FMT, LVCF_SUBITEM, LVCF_TEXT, LVCF_WIDTH,
+        LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_DELETEALLITEMS, LVM_INSERTCOLUMNW, LVM_INSERTITEMW,
+        LVM_SETCOLUMNW, LVM_SETCOLUMNWIDTH, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_SETITEMTEXTW,
+        LVS_EX_FULLROWSELECT, LVS_REPORT, LVS_SHOWSELALWAYS, LVS_SINGLESEL, NMHDR,
+        NMLVCUSTOMDRAW, NM_CUSTOMDRAW,
     };
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST,
@@ -43,19 +49,26 @@ mod win_app {
         BIF_EDITBOX, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, HDROP,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect,
-        GetMessageW, GetWindowTextLengthW, GetWindowTextW, LoadCursorW, MoveWindow, PostMessageW,
-        PostQuitMessage, RegisterClassExW, SendMessageW, SetWindowLongPtrW, SetWindowTextW,
-        GetWindowLongPtrW, ShowWindow, TranslateMessage, BM_GETCHECK, BM_SETCHECK,
-        BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CBN_SELCHANGE, CBS_DROPDOWNLIST,
-        CB_ADDSTRING, CB_GETCURSEL, CB_RESETCONTENT, CB_SETCURSEL, CW_USEDEFAULT, ES_AUTOHSCROLL,
-        GWLP_USERDATA, IDC_ARROW, MSG, SW_SHOW, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_DROPFILES,
-        WM_SETFONT, WM_SIZE, WM_USER, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CLIENTEDGE,
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW,
+        GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, LoadCursorW, MoveWindow,
+        PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW, SetProcessDPIAware,
+        SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, BM_GETCHECK, BM_SETCHECK,
+        BS_AUTOCHECKBOX, BS_OWNERDRAW, CBN_SELCHANGE, CBS_DROPDOWNLIST, CB_ADDSTRING, CB_GETCURSEL,
+        CB_RESETCONTENT, CB_SETCURSEL, CW_USEDEFAULT, ES_AUTOHSCROLL, GWLP_USERDATA, IDC_ARROW, MSG,
+        SW_HIDE, SW_SHOW, WM_COMMAND, WM_CREATE, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
+        WM_CTLCOLORSTATIC, WM_DESTROY, WM_DRAWITEM, WM_DROPFILES, WM_ERASEBKGND, WM_NOTIFY,
+        WM_PAINT, WM_SETFONT, WM_SIZE, WM_USER, WNDCLASSEXW, WS_CHILD, WS_CLIPCHILDREN,
         WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     };
 
     const WM_APP_PROGRESS: u32 = WM_USER + 10;
     const EN_CHANGE: u32 = 0x0300;
+    const FW_SEMIBOLD: i32 = 600;
+    const LVCFMT_RIGHT: i32 = 0x0001;
+    const LVS_EX_DOUBLEBUFFER: u32 = 0x0001_0000;
+    const ODS_SELECTED: u32 = 0x0001;
+    const ODS_DISABLED: u32 = 0x0004;
+    const PS_DASH: i32 = 1;
 
     const ID_BTN_LANG: isize = 101;
     const ID_EDIT_OUT: isize = 102;
@@ -67,9 +80,29 @@ mod win_app {
     const ID_BTN_ADD_FILES: isize = 108;
     const ID_BTN_ADD_FOLDER: isize = 109;
     const ID_LIST_QUEUE: isize = 110;
-    const ID_PROGRESS: isize = 111;
     const ID_BTN_CLEAR: isize = 112;
     const ID_BTN_CONVERT: isize = 113;
+
+    const fn rgb(r: u8, g: u8, b: u8) -> u32 {
+        (r as u32) | ((g as u32) << 8) | ((b as u32) << 16)
+    }
+
+    const COL_CANVAS: u32 = rgb(248, 250, 252); // #F8FAFC
+    const COL_WHITE: u32 = rgb(255, 255, 255); // #FFFFFF
+    const COL_SURFACE_SOFT: u32 = rgb(241, 245, 249); // #F1F5F9
+    const COL_INPUT_BG: u32 = rgb(248, 250, 252); // #F8FAFC
+    const COL_BORDER: u32 = rgb(226, 232, 240); // #E2E8F0
+    const COL_BORDER_STRONG: u32 = rgb(203, 213, 225); // #CBD5E1
+    const COL_TEXT_MAIN: u32 = rgb(15, 23, 42); // #0F172A
+    const COL_TEXT_SUB: u32 = rgb(51, 65, 85); // #334155
+    const COL_TEXT_MUTED: u32 = rgb(100, 116, 139); // #64748B
+    const COL_ACCENT: u32 = rgb(194, 65, 12); // #C2410C
+    const COL_ACCENT_PRESSED: u32 = rgb(154, 52, 18); // #9A3412
+    const COL_EMERALD: u32 = rgb(4, 120, 87); // #047857
+    const COL_AMBER: u32 = rgb(180, 83, 9); // #B45309
+    const COL_RED: u32 = rgb(220, 38, 38); // #DC2626
+    const COL_CANCEL_DARK: u32 = rgb(30, 41, 59); // #1E293B
+    const COL_DROP_BG: u32 = rgb(255, 251, 247); // Subtle warm white
 
     fn to_wstr(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(Some(0)).collect()
@@ -83,6 +116,7 @@ mod win_app {
     unsafe fn set_text(hwnd: HWND, text: &str) {
         let w = to_wstr(text);
         SetWindowTextW(hwnd, w.as_ptr());
+        InvalidateRect(hwnd, ptr::null(), 0);
     }
 
     unsafe fn get_text(hwnd: HWND) -> String {
@@ -105,11 +139,77 @@ mod win_app {
         }
     }
 
+    unsafe fn fill_solid_rect(hdc: HDC, rect: &RECT, color: u32) {
+        let brush = CreateSolidBrush(color);
+        FillRect(hdc, rect, brush);
+        DeleteObject(brush as *mut c_void);
+    }
+
+    unsafe fn draw_round_box(
+        hdc: HDC,
+        rect: &RECT,
+        radius: i32,
+        fill_color: u32,
+        border_color: u32,
+        pen_style: i32,
+    ) {
+        let pen = CreatePen(pen_style, 1, border_color);
+        let brush = CreateSolidBrush(fill_color);
+        let old_pen = SelectObject(hdc, pen as *mut c_void);
+        let old_brush = SelectObject(hdc, brush as *mut c_void);
+        RoundRect(hdc, rect.left, rect.top, rect.right, rect.bottom, radius, radius);
+        SelectObject(hdc, old_pen);
+        SelectObject(hdc, old_brush);
+        DeleteObject(pen as *mut c_void);
+        DeleteObject(brush as *mut c_void);
+    }
+
+    unsafe fn draw_text_line(
+        hdc: HDC,
+        font: HFONT,
+        text: &str,
+        rect: RECT,
+        color: u32,
+        flags: u32,
+    ) {
+        let mut r = rect;
+        let old_font = SelectObject(hdc, font as *mut c_void);
+        let old_bk = SetBkMode(hdc, TRANSPARENT as i32);
+        let old_col = SetTextColor(hdc, color);
+        let w = to_wstr(text);
+        DrawTextW(hdc, w.as_ptr(), -1, &mut r, flags);
+        SetTextColor(hdc, old_col);
+        SetBkMode(hdc, old_bk);
+        SelectObject(hdc, old_font);
+    }
+
+    #[derive(Clone, Copy, Default)]
+    struct LayoutRects {
+        w: i32,
+        h: i32,
+        header_h: i32,
+        footer_y: i32,
+        settings_card: RECT,
+        edit_box: RECT,
+        queue_card: RECT,
+        queue_header_y: i32,
+        queue_body: RECT,
+        progress_track: RECT,
+        status_rect: RECT,
+        counter_rect: RECT,
+    }
+
     struct AppState {
         hwnd: HWND,
-        font: HFONT,
-        lbl_title: HWND,
-        lbl_engine: HWND,
+        dpi_scale: f32,
+
+        font_brand: HFONT,
+        font_title: HFONT,
+        font_small: HFONT,
+
+        brush_white: HBRUSH,
+        brush_input: HBRUSH,
+
         btn_lang: HWND,
         lbl_out: HWND,
         edit_out: HWND,
@@ -120,14 +220,13 @@ mod win_app {
         cmb_conflict: HWND,
         lbl_engine_pref: HWND,
         cmb_engine: HWND,
-        lbl_queue: HWND,
         btn_add_files: HWND,
         btn_add_folder: HWND,
         list_queue: HWND,
-        lbl_status: HWND,
-        progress: HWND,
         btn_clear: HWND,
         btn_convert: HWND,
+
+        rects: LayoutRects,
 
         settings: BatchSettings,
         queue: Vec<QueueItem>,
@@ -140,40 +239,58 @@ mod win_app {
     }
 
     impl AppState {
+        fn s(&self, px: i32) -> i32 {
+            ((px as f32) * self.dpi_scale).round() as i32
+        }
+
         unsafe fn create_controls(&mut self, hwnd: HWND, h_instance: *mut c_void) {
             self.hwnd = hwnd;
 
-            let font_name = to_wstr("Microsoft JhengHei UI");
-            self.font = CreateFontW(
-                -15,
-                0,
-                0,
-                0,
-                FW_NORMAL as i32,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET as u32,
-                0,
-                0,
-                CLEARTYPE_QUALITY as u32,
-                0,
-                font_name.as_ptr(),
-            );
+            let screen_dc = GetDC(ptr::null_mut());
+            let dpi = if !screen_dc.is_null() {
+                let d = GetDeviceCaps(screen_dc, LOGPIXELSX);
+                ReleaseDC(ptr::null_mut(), screen_dc);
+                if d > 0 { d } else { 96 }
+            } else {
+                96
+            };
+            self.dpi_scale = (dpi as f32 / 96.0).max(1.0);
+
+            let make_font = |pt: i32, weight: i32| -> HFONT {
+                let name = to_wstr("Microsoft JhengHei UI");
+                CreateFontW(
+                    -self.s(pt),
+                    0,
+                    0,
+                    0,
+                    weight,
+                    0,
+                    0,
+                    0,
+                    DEFAULT_CHARSET as u32,
+                    0,
+                    0,
+                    CLEARTYPE_QUALITY as u32,
+                    0,
+                    name.as_ptr(),
+                )
+            };
+
+            self.font_brand = make_font(18, FW_BOLD as i32);
+            self.font_title = make_font(15, FW_SEMIBOLD);
+            self.font_small = make_font(13, FW_NORMAL as i32);
+
+            self.brush_white = CreateSolidBrush(COL_WHITE);
+            self.brush_input = CreateSolidBrush(COL_INPUT_BG);
 
             let cls_static = to_wstr("STATIC");
             let cls_button = to_wstr("BUTTON");
             let cls_edit = to_wstr("EDIT");
             let cls_combo = to_wstr("COMBOBOX");
             let cls_list = to_wstr("SysListView32");
-            let cls_prog = to_wstr("msctls_progress32");
             let empty = to_wstr("");
 
-            let make = |ex: u32,
-                        cls: &[u16],
-                        style: u32,
-                        id: isize|
-             -> HWND {
+            let make = |ex: u32, cls: &[u16], style: u32, id: isize, font: HFONT| -> HWND {
                 let ctrl = CreateWindowExW(
                     ex,
                     cls.as_ptr(),
@@ -188,81 +305,104 @@ mod win_app {
                     h_instance,
                     ptr::null(),
                 );
-                if !self.font.is_null() {
-                    SendMessageW(ctrl, WM_SETFONT, self.font as WPARAM, 1);
+                if !font.is_null() {
+                    SendMessageW(ctrl, WM_SETFONT, font as WPARAM, 1);
                 }
                 ctrl
             };
 
-            self.lbl_title = make(0, &cls_static, 0, 0);
-            self.lbl_engine = make(0, &cls_static, 0, 0);
-            self.btn_lang = make(0, &cls_button, BS_PUSHBUTTON as u32 | WS_TABSTOP, ID_BTN_LANG);
+            self.btn_lang = make(
+                0,
+                &cls_button,
+                BS_OWNERDRAW as u32 | WS_TABSTOP,
+                ID_BTN_LANG,
+                self.font_small,
+            );
 
-            self.lbl_out = make(0, &cls_static, 0, 0);
+            self.lbl_out = make(0, &cls_static, 0, 0, self.font_small);
             self.edit_out = make(
-                WS_EX_CLIENTEDGE,
+                0,
                 &cls_edit,
                 ES_AUTOHSCROLL as u32 | WS_TABSTOP,
                 ID_EDIT_OUT,
+                self.font_small,
             );
-            self.btn_browse = make(0, &cls_button, BS_PUSHBUTTON as u32 | WS_TABSTOP, ID_BTN_BROWSE);
-            self.btn_open_out =
-                make(0, &cls_button, BS_PUSHBUTTON as u32 | WS_TABSTOP, ID_BTN_OPEN_OUT);
+            self.btn_browse = make(
+                0,
+                &cls_button,
+                BS_OWNERDRAW as u32 | WS_TABSTOP,
+                ID_BTN_BROWSE,
+                self.font_small,
+            );
+            self.btn_open_out = make(
+                0,
+                &cls_button,
+                BS_OWNERDRAW as u32 | WS_TABSTOP,
+                ID_BTN_OPEN_OUT,
+                self.font_small,
+            );
 
             self.chk_mirror = make(
                 0,
                 &cls_button,
                 BS_AUTOCHECKBOX as u32 | WS_TABSTOP,
                 ID_CHK_MIRROR,
+                self.font_small,
             );
-            self.lbl_conflict = make(0, &cls_static, 0, 0);
+            self.lbl_conflict = make(0, &cls_static, 0, 0, self.font_small);
             self.cmb_conflict = make(
                 0,
                 &cls_combo,
                 CBS_DROPDOWNLIST as u32 | WS_VSCROLL | WS_TABSTOP,
                 ID_CMB_CONFLICT,
+                self.font_small,
             );
-            self.lbl_engine_pref = make(0, &cls_static, 0, 0);
+            self.lbl_engine_pref = make(0, &cls_static, 0, 0, self.font_small);
             self.cmb_engine = make(
                 0,
                 &cls_combo,
                 CBS_DROPDOWNLIST as u32 | WS_VSCROLL | WS_TABSTOP,
                 ID_CMB_ENGINE,
+                self.font_small,
             );
 
-            self.lbl_queue = make(0, &cls_static, 0, 0);
             self.btn_add_files = make(
                 0,
                 &cls_button,
-                BS_PUSHBUTTON as u32 | WS_TABSTOP,
+                BS_OWNERDRAW as u32 | WS_TABSTOP,
                 ID_BTN_ADD_FILES,
+                self.font_small,
             );
             self.btn_add_folder = make(
                 0,
                 &cls_button,
-                BS_PUSHBUTTON as u32 | WS_TABSTOP,
+                BS_OWNERDRAW as u32 | WS_TABSTOP,
                 ID_BTN_ADD_FOLDER,
+                self.font_small,
             );
 
             self.list_queue = make(
-                WS_EX_CLIENTEDGE,
+                0,
                 &cls_list,
                 LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_TABSTOP,
                 ID_LIST_QUEUE,
+                self.font_small,
             );
             SendMessageW(
                 self.list_queue,
                 LVM_SETEXTENDEDLISTVIEWSTYLE,
                 0,
-                (LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES) as LPARAM,
+                (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as LPARAM,
             );
 
-            // Insert 4 columns once
-            for (idx, width) in [(0, 290), (1, 150), (2, 85), (3, 210)] {
+            for (idx, width, right_align) in
+                [(0, 320, false), (1, 160, false), (2, 95, true), (3, 210, true)]
+            {
                 let mut col: LVCOLUMNW = std::mem::zeroed();
-                col.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
-                col.cx = width;
+                col.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM | LVCF_FMT;
+                col.cx = self.s(width);
                 col.iSubItem = idx;
+                col.fmt = if right_align { LVCFMT_RIGHT } else { 0 };
                 let title = to_wstr("");
                 col.pszText = title.as_ptr() as *mut u16;
                 SendMessageW(
@@ -273,14 +413,19 @@ mod win_app {
                 );
             }
 
-            self.lbl_status = make(0, &cls_static, 0, 0);
-            self.progress = make(0, &cls_prog, 0, ID_PROGRESS);
-            self.btn_clear = make(0, &cls_button, BS_PUSHBUTTON as u32 | WS_TABSTOP, ID_BTN_CLEAR);
+            self.btn_clear = make(
+                0,
+                &cls_button,
+                BS_OWNERDRAW as u32 | WS_TABSTOP,
+                ID_BTN_CLEAR,
+                self.font_small,
+            );
             self.btn_convert = make(
                 0,
                 &cls_button,
-                BS_DEFPUSHBUTTON as u32 | WS_TABSTOP,
+                BS_OWNERDRAW as u32 | WS_TABSTOP,
                 ID_BTN_CONVERT,
+                self.font_title,
             );
 
             set_text(self.edit_out, &self.settings.output_dir);
@@ -292,105 +437,553 @@ mod win_app {
             );
 
             self.apply_language();
+            self.sync_queue_visibility();
             self.sync_buttons();
         }
 
-        unsafe fn layout(&self) {
+        unsafe fn layout(&mut self) {
             let mut rc: RECT = std::mem::zeroed();
             GetClientRect(self.hwnd, &mut rc);
-            let w = (rc.right - rc.left).max(600);
-            let h = (rc.bottom - rc.top).max(420);
-            let pad = 14;
+            let w = (rc.right - rc.left).max(self.s(700));
+            let h = (rc.bottom - rc.top).max(self.s(460));
 
-            // Row 1: Top bar
-            MoveWindow(self.lbl_title, pad, 14, 240, 24, 1);
-            MoveWindow(self.btn_lang, w - pad - 92, 10, 92, 28, 1);
-            MoveWindow(self.lbl_engine, 260, 15, (w - 260 - pad - 104).max(160), 22, 1);
+            let pad = self.s(16);
+            let inner_pad = self.s(14);
+            let header_h = self.s(52);
+            let footer_h = self.s(66);
+            let footer_y = h - footer_h;
 
-            // Row 2: Output folder
-            let y2 = 48;
-            MoveWindow(self.lbl_out, pad, y2 + 4, 96, 22, 1);
-            let open_w = 96;
-            let browse_w = 88;
-            let edit_x = pad + 100;
-            let edit_w = (w - edit_x - pad - browse_w - open_w - 12).max(180);
-            MoveWindow(self.edit_out, edit_x, y2, edit_w, 26, 1);
-            MoveWindow(self.btn_browse, edit_x + edit_w + 6, y2, browse_w, 26, 1);
+            // Header language toggle
+            let lang_w = self.s(92);
+            let lang_h = self.s(28);
+            MoveWindow(
+                self.btn_lang,
+                w - pad - lang_w,
+                (header_h - lang_h) / 2,
+                lang_w,
+                lang_h,
+                1,
+            );
+
+            // Settings card
+            let card1_top = header_h + self.s(14);
+            let card1_h = self.s(94);
+            let settings_card = RECT {
+                left: pad,
+                top: card1_top,
+                right: w - pad,
+                bottom: card1_top + card1_h,
+            };
+
+            let row1_y = card1_top + inner_pad;
+            let lbl_out_w = self.s(98);
+            MoveWindow(self.lbl_out, pad + inner_pad, row1_y + self.s(6), lbl_out_w, self.s(20), 1);
+
+            let open_w = self.s(96);
+            let browse_w = self.s(88);
+            let box_x = pad + inner_pad + lbl_out_w + self.s(6);
+            let box_w = (w - pad - inner_pad - browse_w - open_w - self.s(14) - box_x).max(self.s(160));
+            let ctrl_h = self.s(30);
+
+            let edit_box = RECT {
+                left: box_x,
+                top: row1_y,
+                right: box_x + box_w,
+                bottom: row1_y + ctrl_h,
+            };
+            MoveWindow(
+                self.edit_out,
+                edit_box.left + self.s(8),
+                edit_box.top + self.s(6),
+                (box_w - self.s(16)).max(self.s(80)),
+                self.s(19),
+                1,
+            );
+            MoveWindow(self.btn_browse, edit_box.right + self.s(8), row1_y, browse_w, ctrl_h, 1);
             MoveWindow(
                 self.btn_open_out,
-                edit_x + edit_w + 6 + browse_w + 6,
-                y2,
+                edit_box.right + self.s(8) + browse_w + self.s(6),
+                row1_y,
                 open_w,
-                26,
+                ctrl_h,
                 1,
             );
 
-            // Row 3: Options
-            let y3 = 86;
-            MoveWindow(self.chk_mirror, pad, y3 + 2, 185, 22, 1);
-            MoveWindow(self.lbl_conflict, 210, y3 + 4, 88, 22, 1);
-            MoveWindow(self.cmb_conflict, 300, y3, 178, 120, 1);
-            MoveWindow(self.lbl_engine_pref, 492, y3 + 4, 68, 22, 1);
+            // Row 2 inside Settings card
+            let row2_y = row1_y + ctrl_h + self.s(12);
+            let chk_w = self.s(188);
+            MoveWindow(self.chk_mirror, pad + inner_pad, row2_y + self.s(4), chk_w, self.s(22), 1);
+
+            let conflict_lbl_x = pad + inner_pad + chk_w + self.s(12);
+            let conflict_lbl_w = self.s(84);
             MoveWindow(
-                self.cmb_engine,
-                562,
-                y3,
-                (w - 562 - pad).max(140),
-                120,
+                self.lbl_conflict,
+                conflict_lbl_x,
+                row2_y + self.s(6),
+                conflict_lbl_w,
+                self.s(20),
+                1,
+            );
+            let cmb_conflict_x = conflict_lbl_x + conflict_lbl_w + self.s(4);
+            let cmb_conflict_w = self.s(178);
+            MoveWindow(
+                self.cmb_conflict,
+                cmb_conflict_x,
+                row2_y + self.s(1),
+                cmb_conflict_w,
+                self.s(140),
                 1,
             );
 
-            // Row 4: Queue header + Add buttons
-            let y4 = 124;
-            let add_folder_w = 112;
-            let add_files_w = 104;
-            MoveWindow(
-                self.lbl_queue,
-                pad,
-                y4 + 4,
-                (w - pad * 2 - add_folder_w - add_files_w - 16).max(160),
-                22,
-                1,
-            );
+            let eng_lbl_x = cmb_conflict_x + cmb_conflict_w + self.s(14);
+            let eng_lbl_w = self.s(66);
+            MoveWindow(self.lbl_engine_pref, eng_lbl_x, row2_y + self.s(6), eng_lbl_w, self.s(20), 1);
+            let cmb_eng_x = eng_lbl_x + eng_lbl_w + self.s(4);
+            let cmb_eng_w = (w - pad - inner_pad - cmb_eng_x).max(self.s(140));
+            MoveWindow(self.cmb_engine, cmb_eng_x, row2_y + self.s(1), cmb_eng_w, self.s(140), 1);
+
+            // Queue Card
+            let card2_top = settings_card.bottom + self.s(12);
+            let card2_bottom = footer_y - self.s(14);
+            let queue_card = RECT {
+                left: pad,
+                top: card2_top,
+                right: w - pad,
+                bottom: card2_bottom.max(card2_top + self.s(160)),
+            };
+            let queue_header_h = self.s(44);
+            let queue_header_y = queue_card.top + queue_header_h;
+
+            let add_folder_w = self.s(110);
+            let add_files_w = self.s(98);
+            let add_btn_h = self.s(28);
+            let add_btn_y = queue_card.top + (queue_header_h - add_btn_h) / 2;
             MoveWindow(
                 self.btn_add_files,
-                w - pad - add_folder_w - add_files_w - 6,
-                y4,
+                queue_card.right - inner_pad - add_folder_w - add_files_w - self.s(6),
+                add_btn_y,
                 add_files_w,
-                26,
+                add_btn_h,
                 1,
             );
             MoveWindow(
                 self.btn_add_folder,
-                w - pad - add_folder_w,
-                y4,
+                queue_card.right - inner_pad - add_folder_w,
+                add_btn_y,
                 add_folder_w,
-                26,
+                add_btn_h,
                 1,
             );
 
-            // ListView
-            let list_y = 158;
-            let footer_h = 64;
-            let list_h = (h - list_y - footer_h - 10).max(140);
-            MoveWindow(self.list_queue, pad, list_y, w - pad * 2, list_h, 1);
+            let queue_body = RECT {
+                left: queue_card.left + self.s(1),
+                top: queue_header_y + self.s(1),
+                right: queue_card.right - self.s(1),
+                bottom: queue_card.bottom - self.s(1),
+            };
+            let list_w = (queue_body.right - queue_body.left).max(100);
+            let list_h = (queue_body.bottom - queue_body.top).max(80);
+            MoveWindow(self.list_queue, queue_body.left, queue_body.top, list_w, list_h, 1);
+
+            // Proportionally fit ListView columns cleanly
+            let c_sub = (list_w * 20) / 100;
+            let c_size = (list_w * 12) / 100;
+            let c_status = (list_w * 26) / 100;
+            let c_doc = (list_w - c_sub - c_size - c_status - self.s(6)).max(self.s(160));
+            SendMessageW(self.list_queue, LVM_SETCOLUMNWIDTH, 0, c_doc as LPARAM);
+            SendMessageW(self.list_queue, LVM_SETCOLUMNWIDTH, 1, c_sub as LPARAM);
+            SendMessageW(self.list_queue, LVM_SETCOLUMNWIDTH, 2, c_size as LPARAM);
+            SendMessageW(self.list_queue, LVM_SETCOLUMNWIDTH, 3, c_status as LPARAM);
 
             // Footer
-            let fy = h - footer_h + 6;
-            let conv_w = 136;
-            let clear_w = 104;
-            let left_w = (w - pad * 2 - conv_w - clear_w - 20).max(200);
-            MoveWindow(self.lbl_status, pad, fy, left_w, 20, 1);
-            MoveWindow(self.progress, pad, fy + 24, left_w, 20, 1);
+            let conv_w = self.s(146);
+            let clear_w = self.s(106);
+            let foot_btn_h = self.s(36);
+            let foot_btn_y = footer_y + (footer_h - foot_btn_h) / 2;
             MoveWindow(
                 self.btn_clear,
-                w - pad - conv_w - clear_w - 8,
-                fy + 10,
+                w - pad - conv_w - clear_w - self.s(8),
+                foot_btn_y,
                 clear_w,
-                32,
+                foot_btn_h,
                 1,
             );
-            MoveWindow(self.btn_convert, w - pad - conv_w, fy + 10, conv_w, 32, 1);
+            MoveWindow(self.btn_convert, w - pad - conv_w, foot_btn_y, conv_w, foot_btn_h, 1);
+
+            let prog_right = w - pad - conv_w - clear_w - self.s(26);
+            let status_top = footer_y + self.s(14);
+            let counter_w = self.s(76);
+            let status_rect = RECT {
+                left: pad,
+                top: status_top,
+                right: (prog_right - counter_w).max(pad + 120),
+                bottom: status_top + self.s(18),
+            };
+            let counter_rect = RECT {
+                left: status_rect.right,
+                top: status_top,
+                right: prog_right.max(status_rect.right + 40),
+                bottom: status_top + self.s(18),
+            };
+            let progress_track = RECT {
+                left: pad,
+                top: status_top + self.s(24),
+                right: prog_right.max(pad + 160),
+                bottom: status_top + self.s(32),
+            };
+
+            self.rects = LayoutRects {
+                w,
+                h,
+                header_h,
+                footer_y,
+                settings_card,
+                edit_box,
+                queue_card,
+                queue_header_y,
+                queue_body,
+                progress_track,
+                status_rect,
+                counter_rect,
+            };
+
+            InvalidateRect(self.hwnd, ptr::null(), 0);
+        }
+
+        unsafe fn sync_queue_visibility(&self) {
+            ShowWindow(
+                self.list_queue,
+                if self.queue.is_empty() { SW_HIDE } else { SW_SHOW },
+            );
+            InvalidateRect(self.hwnd, &self.rects.queue_card, 0);
+        }
+
+        unsafe fn paint_window(&self, hdc: HDC) {
+            let r = self.rects;
+            if r.w <= 0 || r.h <= 0 {
+                return;
+            }
+
+            let mem_dc = CreateCompatibleDC(hdc);
+            let bmp = CreateCompatibleBitmap(hdc, r.w, r.h);
+            let old_bmp = SelectObject(mem_dc, bmp as *mut c_void);
+
+            // 1. Canvas background
+            let full = RECT { left: 0, top: 0, right: r.w, bottom: r.h };
+            fill_solid_rect(mem_dc, &full, COL_CANVAS);
+
+            // 2. Top Header Bar
+            let header_rc = RECT { left: 0, top: 0, right: r.w, bottom: r.header_h };
+            fill_solid_rect(mem_dc, &header_rc, COL_WHITE);
+            let header_line = RECT {
+                left: 0,
+                top: r.header_h - 1,
+                right: r.w,
+                bottom: r.header_h,
+            };
+            fill_solid_rect(mem_dc, &header_line, COL_BORDER);
+
+            let is_zh = self.settings.language == UiLanguage::ZhTw;
+            let pad = self.s(16);
+            draw_text_line(
+                mem_dc,
+                self.font_brand,
+                "DocxDrop",
+                RECT {
+                    left: pad,
+                    top: 0,
+                    right: pad + self.s(108),
+                    bottom: r.header_h,
+                },
+                COL_TEXT_MAIN,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            draw_text_line(
+                mem_dc,
+                self.font_small,
+                if is_zh { "Word 批次轉 PDF 工具" } else { "Batch Word to PDF" },
+                RECT {
+                    left: pad + self.s(104),
+                    top: self.s(2),
+                    right: pad + self.s(290),
+                    bottom: r.header_h,
+                },
+                COL_TEXT_MUTED,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+
+            let (engine_label, engine_col) = match (self.detected_engine, is_zh) {
+                (ResolvedEngine::WordCom, false) => ("Engine ready: MS Word (1:1 Layout)", COL_EMERALD),
+                (ResolvedEngine::WordCom, true) => ("引擎就緒：Microsoft Word（1:1 原版面）", COL_EMERALD),
+                (ResolvedEngine::LibreOffice, false) => ("Engine ready: LibreOffice Headless", COL_EMERALD),
+                (ResolvedEngine::LibreOffice, true) => ("引擎就緒：LibreOffice 無頭模式", COL_EMERALD),
+                (ResolvedEngine::Unavailable, false) => ("No Word or LibreOffice detected", COL_AMBER),
+                (ResolvedEngine::Unavailable, true) => ("未偵測到 Word 或 LibreOffice", COL_AMBER),
+            };
+            draw_text_line(
+                mem_dc,
+                self.font_small,
+                engine_label,
+                RECT {
+                    left: pad + self.s(280),
+                    top: 0,
+                    right: r.w - pad - self.s(106),
+                    bottom: r.header_h,
+                },
+                engine_col,
+                DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+
+            // 3. Settings Card & Custom Flat Input Border
+            draw_round_box(
+                mem_dc,
+                &r.settings_card,
+                self.s(10),
+                COL_WHITE,
+                COL_BORDER,
+                PS_SOLID as i32,
+            );
+            draw_round_box(
+                mem_dc,
+                &r.edit_box,
+                self.s(6),
+                COL_INPUT_BG,
+                COL_BORDER_STRONG,
+                PS_SOLID as i32,
+            );
+
+            // 4. Queue Card
+            draw_round_box(
+                mem_dc,
+                &r.queue_card,
+                self.s(10),
+                COL_WHITE,
+                COL_BORDER,
+                PS_SOLID as i32,
+            );
+            let q_div = RECT {
+                left: r.queue_card.left + 1,
+                top: r.queue_header_y,
+                right: r.queue_card.right - 1,
+                bottom: r.queue_header_y + 1,
+            };
+            fill_solid_rect(mem_dc, &q_div, COL_BORDER);
+
+            let q_title = if is_zh {
+                format!("Word 檔案 ({})", self.queue.len())
+            } else {
+                format!("Word Files ({})", self.queue.len())
+            };
+            let q_sub = if is_zh {
+                "將 .docx / .doc 檔案或資料夾拖曳至此，或點擊新增"
+            } else {
+                "Drag & drop .docx / .doc files or folders anywhere"
+            };
+            let q_left = r.queue_card.left + self.s(14);
+            draw_text_line(
+                mem_dc,
+                self.font_title,
+                &q_title,
+                RECT {
+                    left: q_left,
+                    top: r.queue_card.top,
+                    right: q_left + self.s(135),
+                    bottom: r.queue_header_y,
+                },
+                COL_TEXT_MAIN,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+            );
+            draw_text_line(
+                mem_dc,
+                self.font_small,
+                q_sub,
+                RECT {
+                    left: q_left + self.s(128),
+                    top: r.queue_card.top,
+                    right: r.queue_card.right - self.s(236),
+                    bottom: r.queue_header_y,
+                },
+                COL_TEXT_MUTED,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+
+            // Empty drop-zone visual inside queue card
+            if self.queue.is_empty() {
+                let inset = self.s(16);
+                let dz = RECT {
+                    left: r.queue_body.left + inset,
+                    top: r.queue_body.top + inset,
+                    right: r.queue_body.right - inset,
+                    bottom: r.queue_body.bottom - inset,
+                };
+                if dz.bottom - dz.top > self.s(60) {
+                    draw_round_box(mem_dc, &dz, self.s(8), COL_DROP_BG, COL_BORDER_STRONG, PS_DASH);
+                    let mid_y = (dz.top + dz.bottom) / 2;
+                    let dz_title = if is_zh {
+                        "將 Word 檔案或資料夾拖曳到此處"
+                    } else {
+                        "Drop your Word files or folders here"
+                    };
+                    let dz_sub = if is_zh {
+                        "支援 .docx、.doc 與 .rtf 格式，並會自動掃描所有子資料夾。"
+                    } else {
+                        "Supports .docx, .doc, and .rtf. Subfolders are scanned automatically."
+                    };
+                    draw_text_line(
+                        mem_dc,
+                        self.font_title,
+                        dz_title,
+                        RECT {
+                            left: dz.left + self.s(12),
+                            top: mid_y - self.s(24),
+                            right: dz.right - self.s(12),
+                            bottom: mid_y,
+                        },
+                        COL_TEXT_MAIN,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                    );
+                    draw_text_line(
+                        mem_dc,
+                        self.font_small,
+                        dz_sub,
+                        RECT {
+                            left: dz.left + self.s(12),
+                            top: mid_y + self.s(4),
+                            right: dz.right - self.s(12),
+                            bottom: mid_y + self.s(26),
+                        },
+                        COL_TEXT_MUTED,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                    );
+                }
+            }
+
+            // 5. Footer Bar
+            let footer_rc = RECT {
+                left: 0,
+                top: r.footer_y,
+                right: r.w,
+                bottom: r.h,
+            };
+            fill_solid_rect(mem_dc, &footer_rc, COL_WHITE);
+            let footer_line = RECT {
+                left: 0,
+                top: r.footer_y,
+                right: r.w,
+                bottom: r.footer_y + 1,
+            };
+            fill_solid_rect(mem_dc, &footer_line, COL_BORDER);
+
+            draw_text_line(
+                mem_dc,
+                self.font_small,
+                &self.status_text,
+                r.status_rect,
+                COL_TEXT_SUB,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+            );
+
+            let done_count = self
+                .queue
+                .iter()
+                .filter(|i| matches!(i.status, ItemStatus::Done | ItemStatus::Skipped | ItemStatus::Error))
+                .count();
+            let counter_txt = format!("{done_count} / {}", self.queue.len());
+            draw_text_line(
+                mem_dc,
+                self.font_small,
+                &counter_txt,
+                r.counter_rect,
+                COL_TEXT_MUTED,
+                DT_RIGHT | DT_VCENTER | DT_SINGLELINE,
+            );
+
+            // Sleek rounded progress bar
+            draw_round_box(
+                mem_dc,
+                &r.progress_track,
+                self.s(8),
+                COL_BORDER,
+                COL_BORDER,
+                PS_SOLID as i32,
+            );
+            if !self.queue.is_empty() && done_count > 0 {
+                let track_w = r.progress_track.right - r.progress_track.left;
+                let fill_w = ((track_w as f64) * (done_count as f64 / self.queue.len() as f64)).round() as i32;
+                if fill_w > self.s(6) {
+                    let fill_rc = RECT {
+                        left: r.progress_track.left,
+                        top: r.progress_track.top,
+                        right: (r.progress_track.left + fill_w).min(r.progress_track.right),
+                        bottom: r.progress_track.bottom,
+                    };
+                    draw_round_box(
+                        mem_dc,
+                        &fill_rc,
+                        self.s(8),
+                        COL_ACCENT,
+                        COL_ACCENT,
+                        PS_SOLID as i32,
+                    );
+                }
+            }
+
+            BitBlt(hdc, 0, 0, r.w, r.h, mem_dc, 0, 0, SRCCOPY);
+            SelectObject(mem_dc, old_bmp);
+            DeleteObject(bmp as *mut c_void);
+            DeleteDC(mem_dc);
+        }
+
+        unsafe fn paint_owner_button(&self, dis: &DRAWITEMSTRUCT) -> LRESULT {
+            let id = dis.CtlID as isize;
+            let disabled = (dis.itemState & ODS_DISABLED) != 0;
+            let pressed = (dis.itemState & ODS_SELECTED) != 0;
+
+            let (fill, border, text_col, font) = match id {
+                ID_BTN_CONVERT => {
+                    if self.is_converting {
+                        (COL_CANCEL_DARK, COL_CANCEL_DARK, COL_WHITE, self.font_title)
+                    } else if disabled {
+                        (COL_BORDER_STRONG, COL_BORDER_STRONG, COL_WHITE, self.font_title)
+                    } else if pressed {
+                        (COL_ACCENT_PRESSED, COL_ACCENT_PRESSED, COL_WHITE, self.font_title)
+                    } else {
+                        (COL_ACCENT, COL_ACCENT, COL_WHITE, self.font_title)
+                    }
+                }
+                ID_BTN_LANG => (
+                    if pressed { COL_BORDER } else { COL_SURFACE_SOFT },
+                    COL_BORDER_STRONG,
+                    COL_TEXT_SUB,
+                    self.font_small,
+                ),
+                ID_BTN_ADD_FILES | ID_BTN_ADD_FOLDER => (
+                    if pressed { COL_SURFACE_SOFT } else { COL_CANVAS },
+                    COL_BORDER_STRONG,
+                    if disabled { COL_TEXT_MUTED } else { COL_TEXT_SUB },
+                    self.font_small,
+                ),
+                _ => (
+                    if pressed { COL_SURFACE_SOFT } else { COL_WHITE },
+                    COL_BORDER_STRONG,
+                    if disabled { COL_TEXT_MUTED } else { COL_TEXT_SUB },
+                    self.font_small,
+                ),
+            };
+
+            fill_solid_rect(dis.hDC, &dis.rcItem, COL_WHITE);
+            draw_round_box(dis.hDC, &dis.rcItem, self.s(7), fill, border, PS_SOLID as i32);
+
+            let label = get_text(dis.hwndItem);
+            draw_text_line(
+                dis.hDC,
+                font,
+                &label,
+                dis.rcItem,
+                text_col,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            );
+            1
         }
 
         unsafe fn apply_language(&mut self) {
@@ -405,29 +998,7 @@ mod win_app {
                     "DocxDrop — Batch Word to PDF"
                 },
             );
-            set_text(
-                self.lbl_title,
-                if is_zh {
-                    "DocxDrop · Word 批次轉 PDF"
-                } else {
-                    "DocxDrop · Batch Word to PDF"
-                },
-            );
             set_text(self.btn_lang, if is_zh { "English" } else { "繁體中文" });
-
-            let engine_badge = match (self.detected_engine, lang) {
-                (ResolvedEngine::WordCom, UiLanguage::En) => "Engine: MS Word COM (1:1)",
-                (ResolvedEngine::WordCom, UiLanguage::ZhTw) => "引擎：Microsoft Word COM (1:1)",
-                (ResolvedEngine::LibreOffice, UiLanguage::En) => "Engine: LibreOffice Headless",
-                (ResolvedEngine::LibreOffice, UiLanguage::ZhTw) => "引擎：LibreOffice 無頭模式",
-                (ResolvedEngine::Unavailable, UiLanguage::En) => {
-                    "No Word / LibreOffice detected"
-                }
-                (ResolvedEngine::Unavailable, UiLanguage::ZhTw) => {
-                    "未偵測到 Word 或 LibreOffice"
-                }
-            };
-            set_text(self.lbl_engine, engine_badge);
 
             set_text(self.lbl_out, if is_zh { "輸出資料夾：" } else { "Output Folder:" });
             set_text(self.btn_browse, if is_zh { "瀏覽..." } else { "Browse..." });
@@ -436,15 +1007,14 @@ mod win_app {
             set_text(
                 self.chk_mirror,
                 if is_zh {
-                    "保留子資料夾結構"
+                    "保留子資料夾階層結構"
                 } else {
-                    "Mirror subfolder tree"
+                    "Mirror subfolder structure"
                 },
             );
             set_text(self.lbl_conflict, if is_zh { "檔案重複時：" } else { "If PDF exists:" });
             set_text(self.lbl_engine_pref, if is_zh { "轉檔引擎：" } else { "Engine:" });
 
-            // Populate Conflict ComboBox
             SendMessageW(self.cmb_conflict, CB_RESETCONTENT, 0, 0);
             for policy in [
                 ConflictPolicy::Overwrite,
@@ -461,7 +1031,6 @@ mod win_app {
                 0,
             );
 
-            // Populate Engine ComboBox
             SendMessageW(self.cmb_engine, CB_RESETCONTENT, 0, 0);
             for pref in [
                 EnginePreference::Auto,
@@ -478,15 +1047,13 @@ mod win_app {
                 0,
             );
 
-            self.update_queue_header();
             set_text(self.btn_add_files, if is_zh { "+ 新增檔案" } else { "+ Add Files" });
             set_text(self.btn_add_folder, if is_zh { "+ 新增資料夾" } else { "+ Add Folder" });
             set_text(self.btn_clear, if is_zh { "清空清單" } else { "Clear Queue" });
             self.update_convert_button_label();
 
-            // Update column headers
             let cols = if is_zh {
-                ["文件名稱", "子資料夾", "大小", "狀態"]
+                ["文件名稱", "子資料夾", "檔案大小", "狀態"]
             } else {
                 ["Document", "Subfolder", "Size", "Status"]
             };
@@ -503,25 +1070,10 @@ mod win_app {
                 );
             }
 
-            // Refresh status column text in rows
             for idx in 0..self.queue.len() {
                 self.update_row_status(idx);
             }
-            set_text(self.lbl_status, &self.status_text);
-        }
-
-        unsafe fn update_queue_header(&self) {
-            let text = match self.settings.language {
-                UiLanguage::En => format!(
-                    "Word Files ({}) — Drag & drop .docx / .doc files or folders here",
-                    self.queue.len()
-                ),
-                UiLanguage::ZhTw => format!(
-                    "Word 檔案 ({}) — 請將 .docx / .doc 檔案或資料夾拖曳至此",
-                    self.queue.len()
-                ),
-            };
-            set_text(self.lbl_queue, &text);
+            InvalidateRect(self.hwnd, ptr::null(), 0);
         }
 
         unsafe fn update_convert_button_label(&self) {
@@ -558,9 +1110,21 @@ mod win_app {
                     && !out_dir.trim().is_empty()
                     && self.detected_engine != ResolvedEngine::Unavailable);
             EnableWindow(self.btn_convert, if can_convert { 1 } else { 0 });
+
+            for ctrl in [
+                self.btn_lang,
+                self.btn_browse,
+                self.btn_open_out,
+                self.btn_add_files,
+                self.btn_add_folder,
+                self.btn_clear,
+                self.btn_convert,
+            ] {
+                InvalidateRect(ctrl, ptr::null(), 0);
+            }
         }
 
-        unsafe fn format_status_cell(&self, item: &QueueItem) -> String {
+        fn format_status_cell(&self, item: &QueueItem) -> String {
             match (&item.status, self.settings.language) {
                 (ItemStatus::Queued, UiLanguage::En) => "Queued".to_string(),
                 (ItemStatus::Queued, UiLanguage::ZhTw) => "等待中".to_string(),
@@ -622,25 +1186,17 @@ mod win_app {
             }
         }
 
-        unsafe fn update_progress_bar(&self) {
-            let total = self.queue.len() as i32;
-            let done = self
-                .queue
-                .iter()
-                .filter(|i| {
-                    matches!(
-                        i.status,
-                        ItemStatus::Done | ItemStatus::Skipped | ItemStatus::Error
-                    )
-                })
-                .count() as i32;
-            SendMessageW(
-                self.progress,
-                PBM_SETRANGE32,
-                0,
-                total.max(1) as LPARAM,
-            );
-            SendMessageW(self.progress, PBM_SETPOS, done as WPARAM, 0);
+        unsafe fn repaint_footer_and_header(&self) {
+            InvalidateRect(self.hwnd, &self.rects.status_rect, 0);
+            InvalidateRect(self.hwnd, &self.rects.counter_rect, 0);
+            InvalidateRect(self.hwnd, &self.rects.progress_track, 0);
+            let header_line = RECT {
+                left: self.rects.queue_card.left,
+                top: self.rects.queue_card.top,
+                right: self.rects.queue_card.right,
+                bottom: self.rects.queue_header_y,
+            };
+            InvalidateRect(self.hwnd, &header_line, 0);
         }
 
         unsafe fn ingest_paths(&mut self, paths: &[PathBuf]) {
@@ -686,9 +1242,8 @@ mod win_app {
                     }
                 }
             };
-            set_text(self.lbl_status, &self.status_text);
-            self.update_queue_header();
-            self.update_progress_bar();
+            self.sync_queue_visibility();
+            self.repaint_footer_and_header();
             self.sync_buttons();
         }
 
@@ -719,7 +1274,7 @@ mod win_app {
                     UiLanguage::En => "No queued files left to convert.".to_string(),
                     UiLanguage::ZhTw => "佇列中沒有待轉換的檔案。".to_string(),
                 };
-                set_text(self.lbl_status, &self.status_text);
+                self.repaint_footer_and_header();
                 return;
             }
 
@@ -744,7 +1299,7 @@ mod win_app {
                 UiLanguage::En => format!("Converting {} file(s)...", pending.len()),
                 UiLanguage::ZhTw => format!("正在轉換 {} 個檔案...", pending.len()),
             };
-            set_text(self.lbl_status, &self.status_text);
+            self.repaint_footer_and_header();
             self.update_convert_button_label();
             self.sync_buttons();
 
@@ -783,7 +1338,6 @@ mod win_app {
                                 "未偵測到 Office 轉檔引擎。".to_string()
                             }
                         };
-                        set_text(self.lbl_status, &self.status_text);
                     }
                     ProgressEvent::Started { id } => {
                         if let Some(idx) = self.queue.iter().position(|i| i.id == id) {
@@ -802,7 +1356,6 @@ mod win_app {
                             self.queue[idx].duration_ms = Some(duration_ms);
                             self.queue[idx].message = message;
                             self.update_row_status(idx);
-                            self.update_progress_bar();
                         }
                     }
                     ProgressEvent::BatchComplete { cancelled } => {
@@ -831,10 +1384,11 @@ mod win_app {
                                 format!("轉檔完成：成功 {done} 個，失敗 {err} 個。")
                             }
                         };
-                        set_text(self.lbl_status, &self.status_text);
                     }
                 }
             }
+
+            self.repaint_footer_and_header();
 
             if finished {
                 self.is_converting = false;
@@ -842,6 +1396,32 @@ mod win_app {
                 self.rx = None;
                 self.update_convert_button_label();
                 self.sync_buttons();
+            }
+        }
+
+        unsafe fn handle_listview_customdraw(&self, lparam: LPARAM) -> LRESULT {
+            let lvcd = &mut *(lparam as *mut NMLVCUSTOMDRAW);
+            match lvcd.nmcd.dwDrawStage {
+                CDDS_PREPAINT => CDRF_NOTIFYITEMDRAW as LRESULT,
+                CDDS_ITEMPREPAINT => CDRF_NOTIFYSUBITEMDRAW as LRESULT,
+                stage if stage == (CDDS_ITEMPREPAINT | CDDS_SUBITEM) => {
+                    let row = lvcd.nmcd.dwItemSpec;
+                    lvcd.clrTextBk = if row % 2 == 0 { COL_WHITE } else { COL_CANVAS };
+                    lvcd.clrText = match lvcd.iSubItem {
+                        0 => COL_TEXT_MAIN,
+                        1 | 2 => COL_TEXT_MUTED,
+                        3 => match self.queue.get(row).map(|q| &q.status) {
+                            Some(ItemStatus::Done) => COL_EMERALD,
+                            Some(ItemStatus::Converting) => COL_ACCENT,
+                            Some(ItemStatus::Skipped) => COL_AMBER,
+                            Some(ItemStatus::Error) => COL_RED,
+                            _ => COL_TEXT_MUTED,
+                        },
+                        _ => COL_TEXT_MAIN,
+                    };
+                    CDRF_NEWFONT as LRESULT
+                }
+                _ => CDRF_DODEFAULT as LRESULT,
             }
         }
 
@@ -923,6 +1503,37 @@ mod win_app {
         let state = &mut *ptr;
 
         match msg {
+            WM_ERASEBKGND => 1,
+            WM_PAINT => {
+                let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                state.paint_window(hdc);
+                EndPaint(hwnd, &ps);
+                0
+            }
+            WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
+                let hdc = wparam as HDC;
+                SetBkColor(hdc, COL_WHITE);
+                SetTextColor(hdc, COL_TEXT_SUB);
+                state.brush_white as LRESULT
+            }
+            WM_CTLCOLOREDIT => {
+                let hdc = wparam as HDC;
+                SetBkColor(hdc, COL_INPUT_BG);
+                SetTextColor(hdc, COL_TEXT_MAIN);
+                state.brush_input as LRESULT
+            }
+            WM_DRAWITEM => {
+                let dis = &*(lparam as *const DRAWITEMSTRUCT);
+                state.paint_owner_button(dis)
+            }
+            WM_NOTIFY => {
+                let nm = &*(lparam as *const NMHDR);
+                if nm.hwndFrom == state.list_queue && nm.code == NM_CUSTOMDRAW {
+                    return state.handle_listview_customdraw(lparam);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
             WM_SIZE => {
                 state.layout();
                 0
@@ -1041,9 +1652,8 @@ mod win_app {
                                 "已清空清單，請拖入 Word 檔案開始轉檔。".to_string()
                             }
                         };
-                        set_text(self_lbl_status(state), &state.status_text);
-                        state.update_queue_header();
-                        state.update_progress_bar();
+                        state.sync_queue_visibility();
+                        state.repaint_footer_and_header();
                         state.sync_buttons();
                     }
                     ID_BTN_CONVERT => {
@@ -1056,18 +1666,25 @@ mod win_app {
             WM_DESTROY => {
                 state.settings.output_dir = get_text(state.edit_out).trim().to_string();
                 state.settings.save();
-                if !state.font.is_null() {
-                    DeleteObject(state.font as *mut c_void);
+                for font in [
+                    state.font_brand,
+                    state.font_title,
+                    state.font_small,
+                ] {
+                    if !font.is_null() {
+                        DeleteObject(font as *mut c_void);
+                    }
+                }
+                for brush in [state.brush_white, state.brush_input] {
+                    if !brush.is_null() {
+                        DeleteObject(brush as *mut c_void);
+                    }
                 }
                 PostQuitMessage(0);
                 0
             }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
-    }
-
-    fn self_lbl_status(state: &AppState) -> HWND {
-        state.lbl_status
     }
 
     pub fn run() {
@@ -1094,9 +1711,12 @@ mod win_app {
 
         let mut state = Box::new(AppState {
             hwnd: ptr::null_mut(),
-            font: ptr::null_mut(),
-            lbl_title: ptr::null_mut(),
-            lbl_engine: ptr::null_mut(),
+            dpi_scale: 1.0,
+            font_brand: ptr::null_mut(),
+            font_title: ptr::null_mut(),
+            font_small: ptr::null_mut(),
+            brush_white: ptr::null_mut(),
+            brush_input: ptr::null_mut(),
             btn_lang: ptr::null_mut(),
             lbl_out: ptr::null_mut(),
             edit_out: ptr::null_mut(),
@@ -1107,14 +1727,12 @@ mod win_app {
             cmb_conflict: ptr::null_mut(),
             lbl_engine_pref: ptr::null_mut(),
             cmb_engine: ptr::null_mut(),
-            lbl_queue: ptr::null_mut(),
             btn_add_files: ptr::null_mut(),
             btn_add_folder: ptr::null_mut(),
             list_queue: ptr::null_mut(),
-            lbl_status: ptr::null_mut(),
-            progress: ptr::null_mut(),
             btn_clear: ptr::null_mut(),
             btn_convert: ptr::null_mut(),
+            rects: LayoutRects::default(),
             settings,
             queue: Vec::new(),
             next_id: 1,
@@ -1126,16 +1744,18 @@ mod win_app {
         });
 
         unsafe {
+            SetProcessDPIAware();
             CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32);
 
             let icc = INITCOMMONCONTROLSEX {
                 dwSize: std::mem::size_of::<INITCOMMONCONTROLSEX>() as u32,
-                dwICC: ICC_LISTVIEW_CLASSES | ICC_PROGRESS_CLASS,
+                dwICC: ICC_LISTVIEW_CLASSES,
             };
             InitCommonControlsEx(&icc);
 
             let h_instance = GetModuleHandleW(ptr::null());
             let class_name = to_wstr("DocxDropMainWindow");
+            let bg_brush = CreateSolidBrush(COL_CANVAS);
             let wc = WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
                 style: 0,
@@ -1145,7 +1765,7 @@ mod win_app {
                 hInstance: h_instance,
                 hIcon: ptr::null_mut(),
                 hCursor: LoadCursorW(ptr::null_mut(), IDC_ARROW),
-                hbrBackground: ((COLOR_WINDOW + 1) as usize) as HBRUSH,
+                hbrBackground: bg_brush,
                 lpszMenuName: ptr::null(),
                 lpszClassName: class_name.as_ptr(),
                 hIconSm: ptr::null_mut(),
@@ -1160,8 +1780,8 @@ mod win_app {
                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,
-                840,
-                560,
+                880,
+                590,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 h_instance,
@@ -1182,6 +1802,9 @@ mod win_app {
                 }
             }
 
+            if !bg_brush.is_null() {
+                DeleteObject(bg_brush as *mut c_void);
+            }
             CoUninitialize();
         }
     }
