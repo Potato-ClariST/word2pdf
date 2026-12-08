@@ -64,6 +64,7 @@ mod win_app {
     const WM_APP_PROGRESS: u32 = WM_USER + 10;
     const EN_CHANGE: u32 = 0x0300;
     const FW_SEMIBOLD: i32 = 600;
+    const DT_RIGHT: u32 = 0x0002;
     const LVCFMT_RIGHT: i32 = 0x0001;
     const LVS_EX_DOUBLEBUFFER: u32 = 0x0001_0000;
     const ODS_SELECTED: u32 = 0x0001;
@@ -183,7 +184,7 @@ mod win_app {
         SelectObject(hdc, old_font);
     }
 
-    #[derive(Clone, Copy, Default)]
+    #[derive(Clone, Copy)]
     struct LayoutRects {
         w: i32,
         h: i32,
@@ -197,6 +198,12 @@ mod win_app {
         progress_track: RECT,
         status_rect: RECT,
         counter_rect: RECT,
+    }
+
+    impl Default for LayoutRects {
+        fn default() -> Self {
+            unsafe { std::mem::zeroed() }
+        }
     }
 
     struct AppState {
@@ -248,7 +255,7 @@ mod win_app {
 
             let screen_dc = GetDC(ptr::null_mut());
             let dpi = if !screen_dc.is_null() {
-                let d = GetDeviceCaps(screen_dc, LOGPIXELSX);
+                let d = GetDeviceCaps(screen_dc, LOGPIXELSX as i32);
                 ReleaseDC(ptr::null_mut(), screen_dc);
                 if d > 0 { d } else { 96 }
             } else {
