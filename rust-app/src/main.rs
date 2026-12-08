@@ -261,12 +261,14 @@ mod win_app {
             } else {
                 96
             };
-            self.dpi_scale = (dpi as f32 / 96.0).max(1.0);
+            let dpi_scale = (dpi as f32 / 96.0).max(1.0);
+            self.dpi_scale = dpi_scale;
 
             let make_font = |pt: i32, weight: i32| -> HFONT {
                 let name = to_wstr("Microsoft JhengHei UI");
+                let px = ((pt as f32) * dpi_scale).round() as i32;
                 CreateFontW(
-                    -self.s(pt),
+                    -px,
                     0,
                     0,
                     0,
