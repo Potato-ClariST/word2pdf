@@ -18,6 +18,18 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UiLanguage {
+    En,
+    ZhTw,
+}
+
+impl Default for UiLanguage {
+    fn default() -> Self {
+        UiLanguage::En
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConflictPolicy {
     Overwrite,
     SkipExisting,
@@ -25,11 +37,14 @@ pub enum ConflictPolicy {
 }
 
 impl ConflictPolicy {
-    pub fn label(self) -> &'static str {
-        match self {
-            ConflictPolicy::Overwrite => "Overwrite existing PDF",
-            ConflictPolicy::SkipExisting => "Skip existing PDF",
-            ConflictPolicy::AutoRename => "Auto-rename (1), (2)",
+    pub fn label(self, lang: UiLanguage) -> &'static str {
+        match (self, lang) {
+            (ConflictPolicy::Overwrite, UiLanguage::En) => "Overwrite existing PDF",
+            (ConflictPolicy::SkipExisting, UiLanguage::En) => "Skip existing PDF",
+            (ConflictPolicy::AutoRename, UiLanguage::En) => "Auto-rename (1), (2)",
+            (ConflictPolicy::Overwrite, UiLanguage::ZhTw) => "覆蓋現有 PDF",
+            (ConflictPolicy::SkipExisting, UiLanguage::ZhTw) => "略過現有 PDF",
+            (ConflictPolicy::AutoRename, UiLanguage::ZhTw) => "自動重新命名 (1), (2)",
         }
     }
 }
@@ -42,11 +57,14 @@ pub enum EnginePreference {
 }
 
 impl EnginePreference {
-    pub fn label(self) -> &'static str {
-        match self {
-            EnginePreference::Auto => "Auto (MS Word COM or LibreOffice)",
-            EnginePreference::WordCom => "Microsoft Word (COM)",
-            EnginePreference::LibreOffice => "LibreOffice Headless (Parallel)",
+    pub fn label(self, lang: UiLanguage) -> &'static str {
+        match (self, lang) {
+            (EnginePreference::Auto, UiLanguage::En) => "Auto (MS Word COM or LibreOffice)",
+            (EnginePreference::WordCom, UiLanguage::En) => "Microsoft Word (COM)",
+            (EnginePreference::LibreOffice, UiLanguage::En) => "LibreOffice Headless (Parallel)",
+            (EnginePreference::Auto, UiLanguage::ZhTw) => "自動偵測（MS Word 或 LibreOffice）",
+            (EnginePreference::WordCom, UiLanguage::ZhTw) => "Microsoft Word（COM 自動化）",
+            (EnginePreference::LibreOffice, UiLanguage::ZhTw) => "LibreOffice 無頭模式（多核心並行）",
         }
     }
 }
@@ -82,12 +100,14 @@ pub struct QueueItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BatchSettings {
     pub output_dir: String,
     pub mirror_subfolders: bool,
     pub conflict_policy: ConflictPolicy,
     pub engine_preference: EnginePreference,
     pub worker_threads: usize,
+    pub language: UiLanguage,
 }
 
 impl Default for BatchSettings {
@@ -101,13 +121,14 @@ impl Default for BatchSettings {
             conflict_policy: ConflictPolicy::Overwrite,
             engine_preference: EnginePreference::Auto,
             worker_threads: threads,
+            language: UiLanguage::En,
         }
     }
 }
 
 #[derive(Debug, Clone)]
 pub enum ProgressEvent {
-    EngineSelected(String),
+    EngineSelected(ResolvedEngine, usize),
     Started { id: usize },
     Finished {
         id: usize,
@@ -168,7 +189,7 @@ pub fn collect_word_files(
                         status: ItemStatus::Queued,
                         output_path: None,
                         duration_ms: None,
-                        message: String::from("Ready"),
+                        message: String::new(),
                     });
                     *next_id += 1;
                 }
@@ -197,7 +218,7 @@ pub fn collect_word_files(
                 status: ItemStatus::Queued,
                 output_path: None,
                 duration_ms: None,
-                message: String::from("Ready"),
+                message: String::new(),
             });
             *next_id += 1;
         }
@@ -367,9 +388,7 @@ pub fn run_batch_conversion(
     let (engine, lo_binary) = detect_best_engine(settings.engine_preference);
     match engine {
         ResolvedEngine::WordCom => {
-            let _ = tx.send(ProgressEvent::EngineSelected(
-                "Microsoft Word COM (1:1 Layout)".to_string(),
-            ));
+            let _ = tx.send(ProgressEvent::EngineSelected(ResolvedEngine::WordCom, 1));
             run_word_com_batch(&items, &output_root, &settings, &cancel_flag, &tx);
         }
         ResolvedEngine::LibreOffice => {
@@ -377,24 +396,25 @@ pub fn run_batch_conversion(
                 let _ = tx.send(ProgressEvent::BatchComplete { cancelled: false });
                 return;
             };
-            let _ = tx.send(ProgressEvent::EngineSelected(format!(
-                "LibreOffice Parallel ({} workers)",
-                settings.worker_threads
-            )));
+            let _ = tx.send(ProgressEvent::EngineSelected(
+                ResolvedEngine::LibreOffice,
+                settings.worker_threads,
+            ));
             run_libreoffice_batch(&items, &soffice, &output_root, &settings, &cancel_flag, &tx);
         }
         ResolvedEngine::Unavailable => {
-            let _ = tx.send(ProgressEvent::EngineSelected(
-                "No Office engine detected".to_string(),
-            ));
+            let _ = tx.send(ProgressEvent::EngineSelected(ResolvedEngine::Unavailable, 0));
+            let err_msg = match settings.language {
+                UiLanguage::En => "Install Microsoft Word or LibreOffice to convert documents.",
+                UiLanguage::ZhTw => "請先安裝 Microsoft Word 或 LibreOffice 以進行轉檔。",
+            };
             for item in items {
                 let _ = tx.send(ProgressEvent::Finished {
                     id: item.id,
                     status: ItemStatus::Error,
                     output_path: None,
                     duration_ms: 0,
-                    message: "Install Microsoft Word or LibreOffice to convert documents."
-                        .to_string(),
+                    message: err_msg.to_string(),
                 });
             }
         }
@@ -535,7 +555,7 @@ if ($null -ne $word) {
                 status: ItemStatus::Skipped,
                 output_path: None,
                 duration_ms: 0,
-                message: "Skipped (PDF already exists)".to_string(),
+                message: String::new(),
             });
             continue;
         };
@@ -591,7 +611,7 @@ if ($null -ne $word) {
                 status: ItemStatus::Done,
                 output_path: Some(target_pdf),
                 duration_ms: elapsed,
-                message: "Converted".to_string(),
+                message: String::new(),
             });
         } else {
             let msg = trimmed
@@ -644,7 +664,7 @@ fn run_libreoffice_batch(
                     status: ItemStatus::Skipped,
                     output_path: None,
                     duration_ms: 0,
-                    message: "Skipped (PDF already exists)".to_string(),
+                    message: String::new(),
                 });
                 return;
             };
@@ -726,7 +746,7 @@ fn run_libreoffice_batch(
                                 status: ItemStatus::Done,
                                 output_path: Some(target_pdf),
                                 duration_ms: elapsed,
-                                message: "Converted".to_string(),
+                                message: String::new(),
                             });
                         }
                     } else {

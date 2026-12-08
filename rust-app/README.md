@@ -1,6 +1,8 @@
 # DocxDrop — Lightweight Batch Word-to-PDF `.exe`
 
-A lightweight, single-binary Rust desktop application (`eframe` / `egui`) that lets you drag and drop Word documents (`.docx`, `.doc`, `.rtf`) or nested folders, pick an output directory, and convert everything into layout-accurate PDFs.
+[Main README](../README.md) | [繁體中文說明](../README.zh-TW.md)
+
+A lightweight, single-binary Rust desktop application (`eframe` / `egui`) with **English / 繁體中文** UI support that lets you drag and drop Word documents (`.docx`, `.doc`, `.rtf`) or nested folders, pick an output directory, and convert everything into layout-accurate PDFs.
 
 ## Layout Preservation Engines
 

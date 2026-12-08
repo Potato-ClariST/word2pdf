@@ -1,6 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { FolderOpen, Play, Plus, RotateCcw, Square, Upload } from 'lucide-react';
-import { ConflictMode, EngineMode, ExeConfig, sanitizeExeName } from '../lib/rustProjectBundle';
+import {
+  AppLang,
+  ConflictMode,
+  EngineMode,
+  ExeConfig,
+  sanitizeExeName,
+} from '../lib/rustProjectBundle';
 
 type SimStatus = 'Queued' | 'Converting' | 'Done' | 'Skipped';
 
@@ -14,11 +20,11 @@ interface SimFile {
 }
 
 const SAMPLE_BATCH: Omit<SimFile, 'id' | 'status' | 'durationMs'>[] = [
-  { name: 'Q4_Board_Deck_Summary.docx', subdir: 'Executive', sizeBytes: 1_420_800 },
+  { name: 'Q4_董事會報告摘要.docx', subdir: '管理層', sizeBytes: 1_420_800 },
   { name: 'Master_Services_Agreement_2026.docx', subdir: 'Legal', sizeBytes: 518_400 },
-  { name: 'Vendor_Invoice_Template.doc', subdir: 'Finance/AP', sizeBytes: 245_120 },
+  { name: '供應商請款單範本.doc', subdir: '財務/應付帳款', sizeBytes: 245_120 },
   { name: 'Engineering_Architecture_Spec.docx', subdir: 'Specs', sizeBytes: 3_190_400 },
-  { name: 'Employee_Onboarding_Handbook.docx', subdir: 'HR', sizeBytes: 892_300 },
+  { name: '新進同仁報到指南.docx', subdir: 'HR', sizeBytes: 892_300 },
 ];
 
 function formatBytes(bytes: number): string {
@@ -29,9 +35,11 @@ function formatBytes(bytes: number): string {
 
 interface WindowSimulatorProps {
   config: ExeConfig;
+  uiLang: AppLang;
 }
 
-export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
+export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config, uiLang }) => {
+  const [winLang, setWinLang] = useState<AppLang>(config.defaultLanguage);
   const [outputDir, setOutputDir] = useState('C:\\Users\\Documents\\PDF_Output');
   const [mirrorSubfolders, setMirrorSubfolders] = useState(config.mirrorSubfolders);
   const [conflictPolicy, setConflictPolicy] = useState<ConflictMode>(config.defaultConflict);
@@ -39,13 +47,22 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
   const [queue, setQueue] = useState<SimFile[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
-  const [banner, setBanner] = useState('Drop Word files or folders anywhere onto this window.');
+  const [banner, setBanner] = useState(
+    config.defaultLanguage === 'ZhTw'
+      ? '請將 Word 檔案或資料夾拖曳至此視窗任意位置。'
+      : 'Drop Word files or folders anywhere onto this window.',
+  );
+
+  useEffect(() => {
+    setWinLang(uiLang);
+  }, [uiLang]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cancelRef = useRef(false);
   const nextIdRef = useRef(1);
 
   const exeTitle = sanitizeExeName(config.exeName);
+  const isZh = winLang === 'ZhTw';
 
   const ingestFileList = (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -66,9 +83,17 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
     }
     if (added.length > 0) {
       setQueue((prev) => [...prev, ...added]);
-      setBanner(`Added ${added.length} Word document${added.length === 1 ? '' : 's'} to queue.`);
+      setBanner(
+        isZh
+          ? `已將 ${added.length} 份 Word 文件加入佇列。`
+          : `Added ${added.length} Word document${added.length === 1 ? '' : 's'} to queue.`,
+      );
     } else {
-      setBanner('No .docx, .doc, or .rtf files found in dropped selection.');
+      setBanner(
+        isZh
+          ? '選取範圍內沒有新的 .docx、.doc 或 .rtf 檔案。'
+          : 'No .docx, .doc, or .rtf files found in dropped selection.',
+      );
     }
   };
 
@@ -79,7 +104,11 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
       status: 'Queued' as SimStatus,
     }));
     setQueue(seeded);
-    setBanner(`Loaded ${seeded.length} sample Word files. Ready to convert.`);
+    setBanner(
+      isZh
+        ? `已載入 ${seeded.length} 份範例 Word 文件，準備轉檔。`
+        : `Loaded ${seeded.length} sample Word files. Ready to convert.`,
+    );
   };
 
   const runSimulatedBatch = async () => {
@@ -89,9 +118,13 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
 
     const engineLabel =
       engineMode === 'LibreOffice'
-        ? `LibreOffice Parallel (${config.workerThreads} workers)`
-        : 'Microsoft Word COM (1:1 Layout)';
-    setBanner(`Converting using ${engineLabel}...`);
+        ? isZh
+          ? `LibreOffice 並行轉檔（${config.workerThreads} 執行緒）`
+          : `LibreOffice Parallel (${config.workerThreads} workers)`
+        : isZh
+          ? 'Microsoft Word COM（原版面 1:1）'
+          : 'Microsoft Word COM (1:1 Layout)';
+    setBanner(isZh ? `正在使用 ${engineLabel} 轉檔...` : `Converting using ${engineLabel}...`);
 
     for (let i = 0; i < queue.length; i++) {
       if (cancelRef.current) break;
@@ -120,8 +153,12 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
     setIsRunning(false);
     setBanner(
       cancelRef.current
-        ? 'Batch cancelled.'
-        : `Finished converting ${queue.length} file(s) into ${outputDir}`,
+        ? isZh
+          ? '已取消批次轉檔。'
+          : 'Batch cancelled.'
+        : isZh
+          ? `轉檔完成：已儲存 ${queue.length} 份文件至 ${outputDir}`
+          : `Finished converting ${queue.length} file(s) into ${outputDir}`,
     );
   };
 
@@ -135,7 +172,9 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
         <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
           <span className="font-semibold text-slate-900">{exeTitle}.exe</span>
           <span aria-hidden="true" className="text-slate-400">·</span>
-          <span className="text-slate-500">Interactive Desktop Window Preview</span>
+          <span className="text-slate-500">
+            {isZh ? '互動式桌面視窗預覽' : 'Interactive Desktop Window Preview'}
+          </span>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -144,7 +183,7 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
             disabled={isRunning}
             className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Load Sample Files
+            {isZh ? '載入範例文件' : 'Load Sample Files'}
           </button>
         </div>
       </div>
@@ -153,13 +192,29 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
       <div className="flex items-center justify-between px-5 py-3 bg-white border-b border-slate-200">
         <div className="flex items-baseline gap-2.5">
           <span className="text-base font-bold text-slate-900">{exeTitle}</span>
-          <span className="text-xs text-slate-500">Batch Word to PDF</span>
+          <span className="text-xs text-slate-500">
+            {isZh ? 'Word 批次轉 PDF 工具' : 'Batch Word to PDF'}
+          </span>
         </div>
-        <span className="text-xs font-medium text-emerald-700">
-          {engineMode === 'LibreOffice'
-            ? 'Engine ready: LibreOffice Headless'
-            : 'Engine ready: Microsoft Word (1:1 Layout)'}
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-medium text-emerald-700">
+            {engineMode === 'LibreOffice'
+              ? isZh
+                ? '引擎就緒：LibreOffice 無頭模式'
+                : 'Engine ready: LibreOffice Headless'
+              : isZh
+                ? '引擎就緒：Microsoft Word（原版面 1:1）'
+                : 'Engine ready: Microsoft Word (1:1 Layout)'}
+          </span>
+          <span className="text-slate-300" aria-hidden="true">|</span>
+          <button
+            type="button"
+            onClick={() => setWinLang(isZh ? 'En' : 'ZhTw')}
+            className="px-2 py-0.5 text-xs font-medium text-slate-700 bg-slate-100 border border-slate-300 rounded hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {isZh ? 'English' : '繁體中文'}
+          </button>
+        </div>
       </div>
 
       {/* Main Window Body */}
@@ -168,7 +223,7 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
         <div className="p-3.5 bg-white border border-slate-200 rounded-lg space-y-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="text-xs font-semibold text-slate-800 whitespace-nowrap shrink-0">
-              Output Folder:
+              {isZh ? '輸出資料夾：' : 'Output Folder:'}
             </label>
             <input
               type="text"
@@ -190,7 +245,7 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FolderOpen className="w-3.5 h-3.5" />
-              Browse...
+              {isZh ? '瀏覽...' : 'Browse...'}
             </button>
           </div>
 
@@ -203,38 +258,44 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
                 onChange={(e) => setMirrorSubfolders(e.target.checked)}
                 className="rounded border-slate-300 accent-orange-700"
               />
-              <span>Mirror subfolder structure</span>
+              <span>{isZh ? '保留子資料夾階層結構' : 'Mirror subfolder structure'}</span>
             </label>
 
             <span className="text-slate-300" aria-hidden="true">|</span>
 
             <label className="inline-flex items-center gap-2">
-              <span className="text-slate-500">If PDF exists:</span>
+              <span className="text-slate-500">{isZh ? '檔案重複時：' : 'If PDF exists:'}</span>
               <select
                 value={conflictPolicy}
                 disabled={isRunning}
                 onChange={(e) => setConflictPolicy(e.target.value as ConflictMode)}
                 className="px-2 py-1 text-xs bg-white border border-slate-300 rounded-md text-slate-800"
               >
-                <option value="Overwrite">Overwrite existing PDF</option>
-                <option value="SkipExisting">Skip existing PDF</option>
-                <option value="AutoRename">Auto-rename (1), (2)</option>
+                <option value="Overwrite">{isZh ? '覆蓋現有 PDF' : 'Overwrite existing PDF'}</option>
+                <option value="SkipExisting">{isZh ? '略過現有 PDF' : 'Skip existing PDF'}</option>
+                <option value="AutoRename">{isZh ? '自動重新命名 (1), (2)' : 'Auto-rename (1), (2)'}</option>
               </select>
             </label>
 
             <span className="text-slate-300" aria-hidden="true">|</span>
 
             <label className="inline-flex items-center gap-2">
-              <span className="text-slate-500">Engine:</span>
+              <span className="text-slate-500">{isZh ? '轉檔引擎：' : 'Engine:'}</span>
               <select
                 value={engineMode}
                 disabled={isRunning}
                 onChange={(e) => setEngineMode(e.target.value as EngineMode)}
                 className="px-2 py-1 text-xs bg-white border border-slate-300 rounded-md text-slate-800"
               >
-                <option value="Auto">Auto (MS Word COM or LibreOffice)</option>
-                <option value="WordCom">Microsoft Word (COM)</option>
-                <option value="LibreOffice">LibreOffice Headless (Parallel)</option>
+                <option value="Auto">
+                  {isZh ? '自動偵測（MS Word 或 LibreOffice）' : 'Auto (MS Word COM or LibreOffice)'}
+                </option>
+                <option value="WordCom">
+                  {isZh ? 'Microsoft Word（COM 自動化）' : 'Microsoft Word (COM)'}
+                </option>
+                <option value="LibreOffice">
+                  {isZh ? 'LibreOffice 無頭模式（多核心並行）' : 'LibreOffice Headless (Parallel)'}
+                </option>
               </select>
             </label>
           </div>
@@ -261,10 +322,12 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
             <div className="flex items-baseline gap-2.5">
               <span className="text-xs font-semibold text-slate-900">
-                Word Files ({queue.length})
+                {isZh ? `Word 檔案 (${queue.length})` : `Word Files (${queue.length})`}
               </span>
               <span className="text-xs text-slate-500">
-                Drag & drop .docx / .doc files or click Add Files
+                {isZh
+                  ? '將 .docx / .doc 檔案或資料夾拖曳至此處，或點擊新增檔案'
+                  : 'Drag & drop .docx / .doc files or click Add Files'}
               </span>
             </div>
 
@@ -287,7 +350,7 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-300 rounded-md hover:bg-slate-100 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Add Files
+                {isZh ? '新增檔案' : 'Add Files'}
               </button>
             </div>
           </div>
@@ -296,10 +359,12 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
             <div className="py-12 text-center space-y-2">
               <Upload className="w-6 h-6 mx-auto text-slate-400" />
               <p className="text-sm font-semibold text-slate-800">
-                Drop your Word files or folders here
+                {isZh ? '將 Word 檔案或資料夾拖曳到此處' : 'Drop your Word files or folders here'}
               </p>
               <p className="text-xs text-slate-500">
-                Supports .docx, .doc, and .rtf. Subfolders are scanned automatically.
+                {isZh
+                  ? '支援 .docx、.doc 與 .rtf 格式，並會自動掃描所有子資料夾。'
+                  : 'Supports .docx, .doc, and .rtf. Subfolders are scanned automatically.'}
               </p>
             </div>
           ) : (
@@ -307,10 +372,10 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs font-semibold text-slate-600">
-                    <th className="py-2 pr-3">Document</th>
-                    <th className="py-2 pr-3">Subfolder</th>
-                    <th className="py-2 pr-3 text-right">Size</th>
-                    <th className="py-2 text-right">Status</th>
+                    <th className="py-2 pr-3">{isZh ? '文件名稱' : 'Document'}</th>
+                    <th className="py-2 pr-3">{isZh ? '子資料夾' : 'Subfolder'}</th>
+                    <th className="py-2 pr-3 text-right">{isZh ? '檔案大小' : 'Size'}</th>
+                    <th className="py-2 text-right">{isZh ? '狀態' : 'Status'}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -325,18 +390,22 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
                       </td>
                       <td className="py-2 text-right font-mono tabular-nums">
                         {row.status === 'Queued' && (
-                          <span className="text-slate-500">Queued</span>
+                          <span className="text-slate-500">{isZh ? '等待中' : 'Queued'}</span>
                         )}
                         {row.status === 'Converting' && (
-                          <span className="text-orange-700 font-medium">Converting...</span>
+                          <span className="text-orange-700 font-medium">
+                            {isZh ? '轉換中...' : 'Converting...'}
+                          </span>
                         )}
                         {row.status === 'Done' && (
                           <span className="text-emerald-700 font-medium">
-                            Done ({row.durationMs} ms)
+                            {isZh ? `完成 (${row.durationMs} ms)` : `Done (${row.durationMs} ms)`}
                           </span>
                         )}
                         {row.status === 'Skipped' && (
-                          <span className="text-amber-700 font-medium">Skipped</span>
+                          <span className="text-amber-700 font-medium">
+                            {isZh ? '已略過' : 'Skipped'}
+                          </span>
                         )}
                       </td>
                     </tr>
@@ -371,12 +440,16 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
             disabled={isRunning || queue.length === 0}
             onClick={() => {
               setQueue([]);
-              setBanner('Queue cleared. Drop Word files to begin.');
+              setBanner(
+                isZh
+                  ? '已清空清單，請拖入 Word 檔案開始轉檔。'
+                  : 'Queue cleared. Drop Word files to begin.',
+              );
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Clear Queue
+            {isZh ? '清空清單' : 'Clear Queue'}
           </button>
 
           {isRunning ? (
@@ -388,7 +461,7 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-800 rounded-md hover:bg-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Square className="w-3.5 h-3.5" />
-              Cancel
+              {isZh ? '取消' : 'Cancel'}
             </button>
           ) : (
             <button
@@ -398,7 +471,7 @@ export const WindowSimulator: React.FC<WindowSimulatorProps> = ({ config }) => {
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-orange-700 rounded-md hover:bg-orange-800 disabled:bg-slate-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
-              Convert to PDF
+              {isZh ? '開始轉成 PDF' : 'Convert to PDF'}
             </button>
           )}
         </div>

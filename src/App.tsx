@@ -6,11 +6,13 @@ import {
   Copy,
   Download,
   GitBranch,
+  Languages,
   RotateCcw,
 } from 'lucide-react';
 import { CodeInspector } from './components/CodeInspector';
 import { WindowSimulator } from './components/WindowSimulator';
 import {
+  AppLang,
   ConflictMode,
   DEFAULT_EXE_CONFIG,
   downloadRepoBundleZip,
@@ -22,10 +24,21 @@ import {
 
 type ActiveSection = 'release' | 'preview' | 'source';
 
-const STORAGE_KEY = 'docxdrop_exe_config_v1';
+const STORAGE_KEY = 'docxdrop_exe_config_v2';
+const UI_LANG_KEY = 'docxdrop_ui_lang_v1';
 
 export default function App() {
   const [section, setSection] = useState<ActiveSection>('release');
+  const [uiLang, setUiLang] = useState<AppLang>(() => {
+    try {
+      const saved = localStorage.getItem(UI_LANG_KEY);
+      if (saved === 'ZhTw' || saved === 'En') return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    return 'En';
+  });
+
   const [config, setConfig] = useState<ExeConfig>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -37,6 +50,7 @@ export default function App() {
     }
     return DEFAULT_EXE_CONFIG;
   });
+
   const [downloading, setDownloading] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
 
@@ -48,9 +62,18 @@ export default function App() {
     }
   }, [config]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(UI_LANG_KEY, uiLang);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [uiLang]);
+
   const bundleFiles = useMemo(() => getBundleFiles(config), [config]);
   const exeBase = sanitizeExeName(config.exeName);
   const releaseTagCommand = 'git tag v0.1.0 && git push origin v0.1.0';
+  const isZh = uiLang === 'ZhTw';
 
   const handleDownloadZip = async () => {
     setDownloading(true);
@@ -69,10 +92,16 @@ export default function App() {
 
   const breadcrumbLabel =
     section === 'release'
-      ? 'GitHub Actions & Release Builder'
+      ? isZh
+        ? 'GitHub Actions 自動建置與發布'
+        : 'GitHub Actions & Release Builder'
       : section === 'preview'
-        ? 'Native .exe Window Preview'
-        : 'Rust Source & Workflow Inspector';
+        ? isZh
+          ? '桌面 .exe 視窗互動預覽'
+          : 'Native .exe Window Preview'
+        : isZh
+          ? 'Rust 原始碼與工作流程檢視'
+          : 'Rust Source & Workflow Inspector';
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
@@ -96,7 +125,7 @@ export default function App() {
               }`}
             >
               <GitBranch className="w-4 h-4 shrink-0" />
-              <span>GitHub Actions Build</span>
+              <span>{isZh ? 'GitHub Actions 建置' : 'GitHub Actions Build'}</span>
             </button>
 
             <button
@@ -109,7 +138,7 @@ export default function App() {
               }`}
             >
               <AppWindow className="w-4 h-4 shrink-0" />
-              <span>Window Preview</span>
+              <span>{isZh ? '視窗互動預覽' : 'Window Preview'}</span>
             </button>
 
             <button
@@ -122,15 +151,28 @@ export default function App() {
               }`}
             >
               <Code2 className="w-4 h-4 shrink-0" />
-              <span>Source & Workflow</span>
+              <span>{isZh ? '原始碼與工作流程' : 'Source & Workflow'}</span>
             </button>
           </nav>
         </div>
 
-        <div className="px-2 pt-4 border-t border-slate-200 text-xs text-slate-500 space-y-1">
-          <div className="font-medium text-slate-700">Target Binary</div>
-          <div className="font-mono tabular-nums">{exeBase}.exe · x86_64 Windows</div>
-          <div>eframe 0.31 · Native GUI</div>
+        <div className="px-2 pt-4 border-t border-slate-200 space-y-3 text-xs text-slate-500">
+          <div className="space-y-1">
+            <div className="font-medium text-slate-700">
+              {isZh ? '目標執行檔' : 'Target Binary'}
+            </div>
+            <div className="font-mono tabular-nums">{exeBase}.exe · x86_64 Windows</div>
+            <div>{isZh ? 'eframe 0.31 · 原生桌面視窗' : 'eframe 0.31 · Native GUI'}</div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setUiLang(isZh ? 'En' : 'ZhTw')}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Languages className="w-3.5 h-3.5" />
+            <span>{isZh ? 'Switch to English' : '切換至繁體中文'}</span>
+          </button>
         </div>
       </aside>
 
@@ -152,39 +194,55 @@ export default function App() {
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-orange-700 rounded-lg hover:bg-orange-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              {downloading ? 'Packaging...' : 'Download Crate (.zip)'}
+              {downloading
+                ? isZh
+                  ? '打包中...'
+                  : 'Packaging...'
+                : isZh
+                  ? '下載完整專案 (.zip)'
+                  : 'Download Crate (.zip)'}
             </button>
           </div>
         </header>
 
         {/* Mobile Section Switcher */}
-        <div className="flex md:hidden items-center gap-1 px-4 py-2 bg-white border-b border-slate-200 overflow-x-auto">
+        <div className="flex md:hidden items-center justify-between gap-2 px-4 py-2 bg-white border-b border-slate-200 overflow-x-auto">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSection('release')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
+                section === 'release' ? 'bg-orange-50 text-orange-800' : 'text-slate-600'
+              }`}
+            >
+              {isZh ? 'GitHub Actions' : 'GitHub Actions'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('preview')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
+                section === 'preview' ? 'bg-orange-50 text-orange-800' : 'text-slate-600'
+              }`}
+            >
+              {isZh ? '視窗預覽' : 'Window Preview'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSection('source')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
+                section === 'source' ? 'bg-orange-50 text-orange-800' : 'text-slate-600'
+              }`}
+            >
+              {isZh ? '原始碼' : 'Source'}
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => setSection('release')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
-              section === 'release' ? 'bg-orange-50 text-orange-800' : 'text-slate-600'
-            }`}
+            onClick={() => setUiLang(isZh ? 'En' : 'ZhTw')}
+            className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 rounded-md whitespace-nowrap shrink-0"
           >
-            GitHub Actions
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('preview')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
-              section === 'preview' ? 'bg-orange-50 text-orange-800' : 'text-slate-600'
-            }`}
-          >
-            Window Preview
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('source')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
-              section === 'source' ? 'bg-orange-50 text-orange-800' : 'text-slate-600'
-            }`}
-          >
-            Source & Workflow
+            {isZh ? 'EN' : '繁中'}
           </button>
         </div>
 
@@ -195,48 +253,104 @@ export default function App() {
               <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
                 <div className="space-y-1.5">
                   <h1 className="text-xl font-bold text-slate-900 text-balance">
-                    Build & Download {exeBase}.exe via GitHub Actions
+                    {isZh
+                      ? `透過 GitHub Actions 建置並下載 ${exeBase}.exe`
+                      : `Build & Download ${exeBase}.exe via GitHub Actions`}
                   </h1>
                   <p className="text-sm text-slate-600 max-w-3xl leading-relaxed">
-                    The complete Rust desktop project and Windows GitHub Actions workflow are committed directly in this repository. Push to GitHub to compile a standalone <span className="font-mono text-slate-800">{exeBase}.exe</span> on <span className="font-mono text-slate-800">windows-latest</span> with zero local Rust setup.
+                    {isZh ? (
+                      <>
+                        完整的 Rust 桌面應用程式與 Windows GitHub Actions 流程已直接建置於此儲存庫中。推送至 GitHub 後即可在{' '}
+                        <span className="font-mono text-slate-800">windows-latest</span> 自動編譯獨立執行檔{' '}
+                        <span className="font-mono text-slate-800">{exeBase}.exe</span>，本機無需安裝 Rust。
+                      </>
+                    ) : (
+                      <>
+                        The complete Rust desktop project and Windows GitHub Actions workflow are committed directly in this repository. Push to GitHub to compile a standalone{' '}
+                        <span className="font-mono text-slate-800">{exeBase}.exe</span> on{' '}
+                        <span className="font-mono text-slate-800">windows-latest</span> with zero local Rust setup.
+                      </>
+                    )}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
                   <div className="p-4 border border-slate-200 rounded-lg space-y-1.5">
-                    <div className="text-xs font-mono text-slate-500">01 · Push Repository</div>
+                    <div className="text-xs font-mono text-slate-500">
+                      {isZh ? '01 · 推送儲存庫' : '01 · Push Repository'}
+                    </div>
                     <div className="text-sm font-semibold text-slate-900">
-                      Sync to GitHub
+                      {isZh ? '同步至 GitHub' : 'Sync to GitHub'}
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Export this workspace to GitHub or extract the downloaded <span className="font-mono">.zip</span> into a repo root so <span className="font-mono">.github/workflows/release-exe.yml</span> is active.
+                      {isZh ? (
+                        <>
+                          將此專案匯出至 GitHub，或將下載的 <span className="font-mono">.zip</span> 解壓縮至儲存庫根目錄，啟用{' '}
+                          <span className="font-mono">.github/workflows/release-exe.yml</span>。
+                        </>
+                      ) : (
+                        <>
+                          Export this workspace to GitHub or extract the downloaded{' '}
+                          <span className="font-mono">.zip</span> into a repo root so{' '}
+                          <span className="font-mono">.github/workflows/release-exe.yml</span> is active.
+                        </>
+                      )}
                     </p>
                   </div>
 
                   <div className="p-4 border border-slate-200 rounded-lg space-y-1.5">
-                    <div className="text-xs font-mono text-slate-500">02 · Cloud Compilation</div>
+                    <div className="text-xs font-mono text-slate-500">
+                      {isZh ? '02 · 雲端自動編譯' : '02 · Cloud Compilation'}
+                    </div>
                     <div className="text-sm font-semibold text-slate-900">
-                      Automatic Windows Build
+                      {isZh ? 'Windows 自動建置' : 'Automatic Windows Build'}
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Every push to <span className="font-mono">main</span> or manual <span className="font-mono">Run workflow</span> runs <span className="font-mono">cargo test</span> and compiles <span className="font-mono">{exeBase}.exe</span>.
+                      {isZh ? (
+                        <>
+                          每次推送至 <span className="font-mono">main</span> 或手動執行{' '}
+                          <span className="font-mono">Run workflow</span> 都會自動執行{' '}
+                          <span className="font-mono">cargo test</span> 並編譯{' '}
+                          <span className="font-mono">{exeBase}.exe</span>。
+                        </>
+                      ) : (
+                        <>
+                          Every push to <span className="font-mono">main</span> or manual{' '}
+                          <span className="font-mono">Run workflow</span> runs{' '}
+                          <span className="font-mono">cargo test</span> and compiles{' '}
+                          <span className="font-mono">{exeBase}.exe</span>.
+                        </>
+                      )}
                     </p>
                   </div>
 
                   <div className="p-4 border border-slate-200 rounded-lg space-y-1.5">
-                    <div className="text-xs font-mono text-slate-500">03 · Run Locally</div>
+                    <div className="text-xs font-mono text-slate-500">
+                      {isZh ? '03 · 本機執行測試' : '03 · Run Locally'}
+                    </div>
                     <div className="text-sm font-semibold text-slate-900">
-                      Download {exeBase}.exe
+                      {isZh ? `下載 ${exeBase}.exe` : `Download ${exeBase}.exe`}
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      Grab <span className="font-mono">{exeBase}-Windows-x64</span> from Actions Artifacts, or push a tag to publish a GitHub Release asset.
+                      {isZh ? (
+                        <>
+                          從 Actions 的 Artifacts 下載{' '}
+                          <span className="font-mono">{exeBase}-Windows-x64</span>，或推送版號標籤直接發布至 GitHub Releases。
+                        </>
+                      ) : (
+                        <>
+                          Grab <span className="font-mono">{exeBase}-Windows-x64</span> from Actions Artifacts, or push a tag to publish a GitHub Release asset.
+                        </>
+                      )}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
                   <div className="text-xs text-slate-600">
-                    Optional tag command to publish directly to GitHub Releases:
+                    {isZh
+                      ? '選用指令：推送版本標籤以直接發布至 GitHub Releases：'
+                      : 'Optional tag command to publish directly to GitHub Releases:'}
                   </div>
                   <div className="flex items-center gap-2">
                     <code className="px-3 py-1.5 text-xs font-mono bg-slate-100 text-slate-800 rounded-md border border-slate-200">
@@ -252,7 +366,7 @@ export default function App() {
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
-                      {copiedCmd ? 'Copied' : 'Copy'}
+                      {copiedCmd ? (isZh ? '已複製' : 'Copied') : isZh ? '複製' : 'Copy'}
                     </button>
                   </div>
                 </div>
@@ -263,10 +377,12 @@ export default function App() {
                 <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
                   <div>
                     <h2 className="text-base font-semibold text-slate-900">
-                      Executable Defaults & Build Profile
+                      {isZh ? '執行檔預設參數與建置設定' : 'Executable Defaults & Build Profile'}
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Customizing these defaults updates the generated Rust code, workflow YAML, and downloadable archive.
+                      {isZh
+                        ? '調整下列預設值會同步更新產生的 Rust 程式碼、工作流程 YAML 與下載壓縮檔。'
+                        : 'Customizing these defaults updates the generated Rust code, workflow YAML, and downloadable archive.'}
                     </p>
                   </div>
                   <button
@@ -275,13 +391,15 @@ export default function App() {
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    Reset Defaults
+                    {isZh ? '重設預設值' : 'Reset Defaults'}
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                   <label className="block space-y-1.5">
-                    <span className="text-xs font-medium text-slate-700">Executable Name</span>
+                    <span className="text-xs font-medium text-slate-700">
+                      {isZh ? '執行檔名稱' : 'Executable Name'}
+                    </span>
                     <input
                       type="text"
                       value={config.exeName}
@@ -293,7 +411,7 @@ export default function App() {
 
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-slate-700">
-                      Default Layout Engine
+                      {isZh ? '預設轉檔引擎' : 'Default Layout Engine'}
                     </span>
                     <select
                       value={config.defaultEngine}
@@ -302,15 +420,21 @@ export default function App() {
                       }
                       className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-orange-700"
                     >
-                      <option value="Auto">Auto (MS Word COM or LibreOffice)</option>
-                      <option value="WordCom">Microsoft Word COM Only</option>
-                      <option value="LibreOffice">LibreOffice Parallel Only</option>
+                      <option value="Auto">
+                        {isZh ? '自動偵測（MS Word 或 LibreOffice）' : 'Auto (MS Word COM or LibreOffice)'}
+                      </option>
+                      <option value="WordCom">
+                        {isZh ? '僅限 Microsoft Word COM' : 'Microsoft Word COM Only'}
+                      </option>
+                      <option value="LibreOffice">
+                        {isZh ? '僅限 LibreOffice 並行模式' : 'LibreOffice Parallel Only'}
+                      </option>
                     </select>
                   </label>
 
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-slate-700">
-                      Default Conflict Policy
+                      {isZh ? '預設重複檔案處理' : 'Default Conflict Policy'}
                     </span>
                     <select
                       value={config.defaultConflict}
@@ -319,15 +443,37 @@ export default function App() {
                       }
                       className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-orange-700"
                     >
-                      <option value="Overwrite">Overwrite existing PDF</option>
-                      <option value="SkipExisting">Skip existing PDF</option>
-                      <option value="AutoRename">Auto-rename (1), (2)</option>
+                      <option value="Overwrite">
+                        {isZh ? '覆蓋現有 PDF' : 'Overwrite existing PDF'}
+                      </option>
+                      <option value="SkipExisting">
+                        {isZh ? '略過現有 PDF' : 'Skip existing PDF'}
+                      </option>
+                      <option value="AutoRename">
+                        {isZh ? '自動重新命名 (1), (2)' : 'Auto-rename (1), (2)'}
+                      </option>
                     </select>
                   </label>
 
                   <label className="block space-y-1.5">
                     <span className="text-xs font-medium text-slate-700">
-                      Parallel LibreOffice Workers
+                      {isZh ? '預設介面語言（.exe）' : 'Default .exe UI Language'}
+                    </span>
+                    <select
+                      value={config.defaultLanguage}
+                      onChange={(e) =>
+                        setConfig({ ...config, defaultLanguage: e.target.value as AppLang })
+                      }
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-orange-700"
+                    >
+                      <option value="En">English</option>
+                      <option value="ZhTw">繁體中文 (Traditional Chinese)</option>
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium text-slate-700">
+                      {isZh ? 'LibreOffice 並行執行緒數' : 'Parallel LibreOffice Workers'}
                     </span>
                     <input
                       type="number"
@@ -344,7 +490,7 @@ export default function App() {
                     />
                   </label>
 
-                  <div className="flex items-center pt-5">
+                  <div className="space-y-2 pt-2">
                     <label className="inline-flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
                       <input
                         type="checkbox"
@@ -354,11 +500,11 @@ export default function App() {
                         }
                         className="rounded border-slate-300 accent-orange-700"
                       />
-                      <span>Mirror nested folders by default</span>
+                      <span>
+                        {isZh ? '預設保留子資料夾結構' : 'Mirror nested folders by default'}
+                      </span>
                     </label>
-                  </div>
 
-                  <div className="flex items-center pt-5">
                     <label className="inline-flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer">
                       <input
                         type="checkbox"
@@ -368,7 +514,9 @@ export default function App() {
                         }
                         className="rounded border-slate-300 accent-orange-700"
                       />
-                      <span>Size-optimized release (LTO + strip)</span>
+                      <span>
+                        {isZh ? '最佳化執行檔體積（LTO + strip）' : 'Size-optimized release (LTO + strip)'}
+                      </span>
                     </label>
                   </div>
                 </div>
@@ -380,13 +528,23 @@ export default function App() {
             <section className="space-y-4">
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  Interactive Desktop Window Preview
+                  {isZh ? '桌面視窗互動預覽' : 'Interactive Desktop Window Preview'}
                 </h1>
                 <p className="text-sm text-slate-600 mt-1">
-                  Test the drag-and-drop workflow, folder mirroring toggle, and queue progression mirrored directly from the native Rust <span className="font-mono">egui</span> window.
+                  {isZh ? (
+                    <>
+                      可直接測試拖曳匯入、輸出資料夾設定與雙語切換流程，畫面結構與原生 Rust{' '}
+                      <span className="font-mono">egui</span> 桌面視窗一致。
+                    </>
+                  ) : (
+                    <>
+                      Test the drag-and-drop workflow, folder mirroring toggle, and queue progression mirrored directly from the native Rust{' '}
+                      <span className="font-mono">egui</span> window.
+                    </>
+                  )}
                 </p>
               </div>
-              <WindowSimulator config={config} />
+              <WindowSimulator config={config} uiLang={uiLang} />
             </section>
           )}
 
@@ -394,10 +552,12 @@ export default function App() {
             <section className="space-y-4">
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  Rust Crate & GitHub Actions Source
+                  {isZh ? 'Rust 專案原始碼與 GitHub Actions 工作流程' : 'Rust Crate & GitHub Actions Source'}
                 </h1>
                 <p className="text-sm text-slate-600 mt-1">
-                  Inspect the exact workflow YAML, Cargo manifest, native GUI entry point, and batch conversion engine packaged for Windows compilation.
+                  {isZh
+                    ? '檢視用於 Windows 自動編譯的 YAML 工作流程、Cargo 設定檔、雙語原生視窗與轉檔引擎程式碼。'
+                    : 'Inspect the exact workflow YAML, Cargo manifest, native GUI entry point, and batch conversion engine packaged for Windows compilation.'}
                 </p>
               </div>
               <CodeInspector files={bundleFiles} />
