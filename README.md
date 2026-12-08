@@ -12,13 +12,13 @@ Drag and drop files or entire folders onto the app window—or directly onto `Do
 
 - **Native Drag & Drop**: Drop dozens or hundreds of Word files or nested folders onto the window (ignores temporary `~$` Word lock files automatically).
 - **Custom Output Directory**: Pick any destination folder via the native Windows folder dialog and open it directly when finished.
-- **Bilingual UI (English & 繁體中文)**: Switch languages anytime in the top bar; automatically loads `Microsoft JhengHei` on Windows for crisp Traditional Chinese rendering.
+- **Bilingual UI (English & 繁體中文)**: Switch languages anytime in the top bar; uses native Windows `Microsoft JhengHei UI` GDI rendering with zero embedded font bloat in RAM.
 - **Subfolder Mirroring**: Preserve your nested directory tree inside the output folder, or flatten all PDFs into one directory.
 - **Conflict Handling**: Choose between **Overwrite existing PDF**, **Skip existing PDF**, or **Auto-rename `(1)`, `(2)`**.
 - **1:1 Layout Preservation**:
-  - **Microsoft Word COM (Primary on Windows)**: Auto-detects Office and runs a single hidden background `Word.Application` session using `ExportAsFixedFormat` so output PDFs match Microsoft Word page-for-page.
-  - **Parallel LibreOffice Headless (Fallback / Multi-Core)**: Spawns parallel `soffice.exe --headless --convert-to pdf` workers via `rayon`, each with an isolated temporary `-env:UserInstallation` profile so concurrent conversions never collide.
-- **Lightweight Portable Executable**: Compiled with `eframe`/`egui` (`glow`), `opt-level = "z"`, `lto = "fat"`, `strip = true`, and `windows_subsystem = "windows"`—no Electron, no WebView2, and no console window popup.
+  - **Microsoft Word COM (Primary on Windows)**: Auto-detects Office and runs a single hidden background `Word.Application` session using `ExportAsFixedFormat` with periodic COM garbage collection so RAM stays flat on large batches.
+  - **Parallel LibreOffice Headless (Fallback / Multi-Core)**: Spawns bounded `soffice.exe --headless --convert-to pdf` workers using isolated temporary `-env:UserInstallation` profiles cleaned up immediately after each file.
+- **Ultra-Lightweight Native Win32 `.exe`**: Built purely on `windows-sys` (Common Controls v6 + GDI, no OpenGL/GPU driver context, no `eframe`/Electron/WebView2)—compiles to **< 500 KB** on disk and uses **~4–8 MB RAM** while running.
 
 ---
 

@@ -1,4 +1,6 @@
 import JSZip from 'jszip';
+import buildRsTemplate from '../../rust-app/build.rs?raw';
+import manifestTemplate from '../../rust-app/docxdrop.exe.manifest?raw';
 import converterRsTemplate from '../../rust-app/src/converter.rs?raw';
 import mainRsTemplate from '../../rust-app/src/main.rs?raw';
 import rootReadmeTemplate from '../../README.md?raw';
@@ -23,7 +25,7 @@ export const DEFAULT_EXE_CONFIG: ExeConfig = {
   defaultEngine: 'Auto',
   mirrorSubfolders: true,
   defaultConflict: 'Overwrite',
-  workerThreads: 4,
+  workerThreads: 2,
   stripBinarySize: true,
   defaultLanguage: 'En',
 };
@@ -57,15 +59,20 @@ lto = "thin"`;
 name = "${crateName}"
 version = "0.1.0"
 edition = "2021"
-description = "Lightweight drag-and-drop batch Word-to-PDF converter preserving original formatting and layout"
+description = "Ultra-lightweight drag-and-drop batch Word-to-PDF converter preserving original formatting and layout"
 
-[dependencies]
-eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "persistence", "wayland", "x11"] }
-rfd = "0.15"
-serde = { version = "1.0", features = ["derive"] }
-walkdir = "2.5"
-rayon = "1.10"
-crossbeam-channel = "0.5"
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 ${releaseBlock}
 `;
@@ -150,7 +157,7 @@ jobs:
 }
 
 export function generateConverterRs(cfg: ExeConfig): string {
-  const threads = Math.max(1, Math.min(16, cfg.workerThreads));
+  const threads = Math.max(1, Math.min(4, cfg.workerThreads));
   return converterRsTemplate
     .replace('mirror_subfolders: true,', `mirror_subfolders: ${cfg.mirrorSubfolders},`)
     .replace(
@@ -168,8 +175,10 @@ export function generateConverterRs(cfg: ExeConfig): string {
 export function generateMainRs(cfg: ExeConfig): string {
   const exeTitle = sanitizeExeName(cfg.exeName);
   return mainRsTemplate
-    .replace('"DocxDrop — Batch Word to PDF"', `"${exeTitle} — Batch Word to PDF"`)
-    .replace('RichText::new("DocxDrop")', `RichText::new("${exeTitle}")`);
+    .replaceAll('"DocxDrop — Batch Word to PDF"', `"${exeTitle} — Batch Word to PDF"`)
+    .replaceAll('"DocxDrop — Word 批次轉 PDF"', `"${exeTitle} — Word 批次轉 PDF"`)
+    .replaceAll('"DocxDrop · Batch Word to PDF"', `"${exeTitle} · Batch Word to PDF"`)
+    .replaceAll('"DocxDrop · Word 批次轉 PDF"', `"${exeTitle} · Word 批次轉 PDF"`);
 }
 
 export function getBundleFiles(cfg: ExeConfig): BundleFile[] {
@@ -185,6 +194,18 @@ export function getBundleFiles(cfg: ExeConfig): BundleFile[] {
       label: 'Cargo.toml',
       language: 'toml',
       content: generateCargoToml(cfg),
+    },
+    {
+      path: 'rust-app/build.rs',
+      label: 'build.rs',
+      language: 'rust',
+      content: buildRsTemplate,
+    },
+    {
+      path: 'rust-app/docxdrop.exe.manifest',
+      label: 'exe.manifest',
+      language: 'yaml',
+      content: manifestTemplate,
     },
     {
       path: 'rust-app/src/main.rs',

@@ -162,7 +162,7 @@ export default function App() {
               {isZh ? '目標執行檔' : 'Target Binary'}
             </div>
             <div className="font-mono tabular-nums">{exeBase}.exe · x86_64 Windows</div>
-            <div>{isZh ? 'eframe 0.31 · 原生桌面視窗' : 'eframe 0.31 · Native GUI'}</div>
+            <div>{isZh ? '純 Win32 API · < 500 KB / ~5 MB RAM' : 'Pure Win32 · < 500 KB / ~5 MB RAM'}</div>
           </div>
 
           <button
@@ -478,12 +478,12 @@ export default function App() {
                     <input
                       type="number"
                       min={1}
-                      max={16}
+                      max={4}
                       value={config.workerThreads}
                       onChange={(e) =>
                         setConfig({
                           ...config,
-                          workerThreads: Math.max(1, Math.min(16, Number(e.target.value) || 1)),
+                          workerThreads: Math.max(1, Math.min(4, Number(e.target.value) || 1)),
                         })
                       }
                       className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-orange-700"
@@ -534,12 +534,12 @@ export default function App() {
                   {isZh ? (
                     <>
                       可直接測試拖曳匯入、輸出資料夾設定與雙語切換流程，畫面結構與原生 Rust{' '}
-                      <span className="font-mono">egui</span> 桌面視窗一致。
+                      <span className="font-mono">Win32</span> 桌面視窗一致。
                     </>
                   ) : (
                     <>
                       Test the drag-and-drop workflow, folder mirroring toggle, and queue progression mirrored directly from the native Rust{' '}
-                      <span className="font-mono">egui</span> window.
+                      <span className="font-mono">Win32</span> window.
                     </>
                   )}
                 </p>

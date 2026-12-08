@@ -2,15 +2,20 @@
 name = "docxdrop"
 version = "0.1.0"
 edition = "2021"
-description = "Lightweight drag-and-drop batch Word-to-PDF converter preserving original formatting and layout"
+description = "Ultra-lightweight drag-and-drop batch Word-to-PDF converter preserving original formatting and layout"
 
-[dependencies]
-eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "persistence", "wayland", "x11"] }
-rfd = "0.15"
-serde = { version = "1.0", features = ["derive"] }
-walkdir = "2.5"
-rayon = "1.10"
-crossbeam-channel = "0.5"
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Controls",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 opt-level = "z"

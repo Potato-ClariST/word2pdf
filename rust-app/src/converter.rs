@@ -1,15 +1,12 @@
-use crossbeam_channel::Sender;
-use rayon::prelude::*;
-use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use walkdir::WalkDir;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -17,26 +14,37 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiLanguage {
-    En,
-    ZhTw,
+    En = 0,
+    ZhTw = 1,
 }
 
-impl Default for UiLanguage {
-    fn default() -> Self {
-        UiLanguage::En
+impl UiLanguage {
+    pub fn from_index(idx: usize) -> Self {
+        match idx {
+            1 => UiLanguage::ZhTw,
+            _ => UiLanguage::En,
+        }
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConflictPolicy {
-    Overwrite,
-    SkipExisting,
-    AutoRename,
+    Overwrite = 0,
+    SkipExisting = 1,
+    AutoRename = 2,
 }
 
 impl ConflictPolicy {
+    pub fn from_index(idx: usize) -> Self {
+        match idx {
+            1 => ConflictPolicy::SkipExisting,
+            2 => ConflictPolicy::AutoRename,
+            _ => ConflictPolicy::Overwrite,
+        }
+    }
+
     pub fn label(self, lang: UiLanguage) -> &'static str {
         match (self, lang) {
             (ConflictPolicy::Overwrite, UiLanguage::En) => "Overwrite existing PDF",
@@ -49,14 +57,22 @@ impl ConflictPolicy {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnginePreference {
-    Auto,
-    WordCom,
-    LibreOffice,
+    Auto = 0,
+    WordCom = 1,
+    LibreOffice = 2,
 }
 
 impl EnginePreference {
+    pub fn from_index(idx: usize) -> Self {
+        match idx {
+            1 => EnginePreference::WordCom,
+            2 => EnginePreference::LibreOffice,
+            _ => EnginePreference::Auto,
+        }
+    }
+
     pub fn label(self, lang: UiLanguage) -> &'static str {
         match (self, lang) {
             (EnginePreference::Auto, UiLanguage::En) => "Auto (MS Word COM or LibreOffice)",
@@ -64,7 +80,7 @@ impl EnginePreference {
             (EnginePreference::LibreOffice, UiLanguage::En) => "LibreOffice Headless (Parallel)",
             (EnginePreference::Auto, UiLanguage::ZhTw) => "自動偵測（MS Word 或 LibreOffice）",
             (EnginePreference::WordCom, UiLanguage::ZhTw) => "Microsoft Word（COM 自動化）",
-            (EnginePreference::LibreOffice, UiLanguage::ZhTw) => "LibreOffice 無頭模式（多核心並行）",
+            (EnginePreference::LibreOffice, UiLanguage::ZhTw) => "LibreOffice 無頭模式（並行）",
         }
     }
 }
@@ -94,13 +110,11 @@ pub struct QueueItem {
     pub relative_subdir: PathBuf,
     pub size_bytes: u64,
     pub status: ItemStatus,
-    pub output_path: Option<PathBuf>,
     pub duration_ms: Option<u64>,
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone)]
 pub struct BatchSettings {
     pub output_dir: String,
     pub mirror_subfolders: bool,
@@ -113,8 +127,8 @@ pub struct BatchSettings {
 impl Default for BatchSettings {
     fn default() -> Self {
         let threads = std::thread::available_parallelism()
-            .map(|n| n.get().clamp(2, 8))
-            .unwrap_or(4);
+            .map(|n| n.get().clamp(1, 2))
+            .unwrap_or(2);
         Self {
             output_dir: String::new(),
             mirror_subfolders: true,
@@ -126,6 +140,75 @@ impl Default for BatchSettings {
     }
 }
 
+impl BatchSettings {
+    fn config_path() -> Option<PathBuf> {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)?;
+        Some(base.join("DocxDrop").join("settings.ini"))
+    }
+
+    pub fn load() -> Self {
+        let mut settings = Self::default();
+        let Some(path) = Self::config_path() else {
+            return settings;
+        };
+        let Ok(raw) = fs::read_to_string(path) else {
+            return settings;
+        };
+        for line in raw.lines() {
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            match k.trim() {
+                "output_dir" => settings.output_dir = v.trim().to_string(),
+                "mirror_subfolders" => settings.mirror_subfolders = v.trim() != "0",
+                "conflict_policy" => {
+                    if let Ok(idx) = v.trim().parse::<usize>() {
+                        settings.conflict_policy = ConflictPolicy::from_index(idx);
+                    }
+                }
+                "engine_preference" => {
+                    if let Ok(idx) = v.trim().parse::<usize>() {
+                        settings.engine_preference = EnginePreference::from_index(idx);
+                    }
+                }
+                "worker_threads" => {
+                    if let Ok(n) = v.trim().parse::<usize>() {
+                        settings.worker_threads = n.clamp(1, 4);
+                    }
+                }
+                "language" => {
+                    if let Ok(idx) = v.trim().parse::<usize>() {
+                        settings.language = UiLanguage::from_index(idx);
+                    }
+                }
+                _ => {}
+            }
+        }
+        settings
+    }
+
+    pub fn save(&self) {
+        let Some(path) = Self::config_path() else {
+            return;
+        };
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let body = format!(
+            "output_dir={}\nmirror_subfolders={}\nconflict_policy={}\nengine_preference={}\nworker_threads={}\nlanguage={}\n",
+            self.output_dir.replace(['\r', '\n'], ""),
+            if self.mirror_subfolders { 1 } else { 0 },
+            self.conflict_policy as usize,
+            self.engine_preference as usize,
+            self.worker_threads,
+            self.language as usize,
+        );
+        let _ = fs::write(path, body);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum ProgressEvent {
     EngineSelected(ResolvedEngine, usize),
@@ -133,7 +216,6 @@ pub enum ProgressEvent {
     Finished {
         id: usize,
         status: ItemStatus,
-        output_path: Option<PathBuf>,
         duration_ms: u64,
         message: String,
     },
@@ -153,6 +235,22 @@ pub fn is_supported_word_file(path: &Path) -> bool {
     matches!(ext.to_ascii_lowercase().as_str(), "docx" | "doc" | "rtf")
 }
 
+fn scan_dir_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Ok(ft) = entry.file_type() {
+            if ft.is_dir() && !ft.is_symlink() {
+                scan_dir_recursive(&path, out);
+            } else if ft.is_file() && is_supported_word_file(&path) {
+                out.push(path);
+            }
+        }
+    }
+}
+
 pub fn collect_word_files(
     dropped_paths: &[PathBuf],
     existing_sources: &HashSet<PathBuf>,
@@ -164,9 +262,10 @@ pub fn collect_word_files(
     for input_path in dropped_paths {
         if input_path.is_dir() {
             let base = input_path.clone();
-            for entry in WalkDir::new(input_path).follow_links(false).into_iter().flatten() {
-                let path = entry.path().to_path_buf();
-                if path.is_file() && is_supported_word_file(&path) && seen.insert(path.clone()) {
+            let mut found = Vec::new();
+            scan_dir_recursive(input_path, &mut found);
+            for path in found {
+                if seen.insert(path.clone()) {
                     let size_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                     let file_name = path
                         .file_name()
@@ -187,7 +286,6 @@ pub fn collect_word_files(
                         relative_subdir: rel_parent,
                         size_bytes,
                         status: ItemStatus::Queued,
-                        output_path: None,
                         duration_ms: None,
                         message: String::new(),
                     });
@@ -216,7 +314,6 @@ pub fn collect_word_files(
                 relative_subdir: PathBuf::new(),
                 size_bytes,
                 status: ItemStatus::Queued,
-                output_path: None,
                 duration_ms: None,
                 message: String::new(),
             });
@@ -270,15 +367,15 @@ pub fn resolve_output_pdf_path(
 }
 
 pub fn find_libreoffice_binary() -> Option<PathBuf> {
-    let candidates: Vec<&str> = if cfg!(windows) {
-        vec![
+    let candidates: &[&str] = if cfg!(windows) {
+        &[
             r"C:\Program Files\LibreOffice\program\soffice.exe",
             r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
         ]
     } else if cfg!(target_os = "macos") {
-        vec!["/Applications/LibreOffice.app/Contents/MacOS/soffice"]
+        &["/Applications/LibreOffice.app/Contents/MacOS/soffice"]
     } else {
-        vec!["/usr/bin/soffice", "/usr/bin/libreoffice", "/usr/local/bin/soffice"]
+        &["/usr/bin/soffice", "/usr/bin/libreoffice", "/usr/local/bin/soffice"]
     };
 
     for path in candidates {
@@ -369,50 +466,59 @@ pub fn run_batch_conversion(
     settings: BatchSettings,
     cancel_flag: Arc<AtomicBool>,
     tx: Sender<ProgressEvent>,
+    notify_ui: impl Fn() + Send + Sync,
 ) {
+    let emit = |ev: ProgressEvent| {
+        let _ = tx.send(ev);
+        notify_ui();
+    };
+
     let output_root = PathBuf::from(&settings.output_dir);
     if let Err(err) = fs::create_dir_all(&output_root) {
         for item in items {
-            let _ = tx.send(ProgressEvent::Finished {
+            emit(ProgressEvent::Finished {
                 id: item.id,
                 status: ItemStatus::Error,
-                output_path: None,
                 duration_ms: 0,
                 message: format!("Failed to create output folder: {err}"),
             });
         }
-        let _ = tx.send(ProgressEvent::BatchComplete { cancelled: false });
+        emit(ProgressEvent::BatchComplete { cancelled: false });
         return;
     }
 
     let (engine, lo_binary) = detect_best_engine(settings.engine_preference);
     match engine {
         ResolvedEngine::WordCom => {
-            let _ = tx.send(ProgressEvent::EngineSelected(ResolvedEngine::WordCom, 1));
-            run_word_com_batch(&items, &output_root, &settings, &cancel_flag, &tx);
+            emit(ProgressEvent::EngineSelected(ResolvedEngine::WordCom, 1));
+            run_word_com_batch(&items, &output_root, &settings, &cancel_flag, &emit);
         }
         ResolvedEngine::LibreOffice => {
-            let Some(soffice) = lo_binary else {
-                let _ = tx.send(ProgressEvent::BatchComplete { cancelled: false });
-                return;
-            };
-            let _ = tx.send(ProgressEvent::EngineSelected(
-                ResolvedEngine::LibreOffice,
-                settings.worker_threads,
-            ));
-            run_libreoffice_batch(&items, &soffice, &output_root, &settings, &cancel_flag, &tx);
+            if let Some(soffice) = lo_binary {
+                emit(ProgressEvent::EngineSelected(
+                    ResolvedEngine::LibreOffice,
+                    settings.worker_threads,
+                ));
+                run_libreoffice_batch(
+                    &items,
+                    &soffice,
+                    &output_root,
+                    &settings,
+                    &cancel_flag,
+                    &emit,
+                );
+            }
         }
         ResolvedEngine::Unavailable => {
-            let _ = tx.send(ProgressEvent::EngineSelected(ResolvedEngine::Unavailable, 0));
+            emit(ProgressEvent::EngineSelected(ResolvedEngine::Unavailable, 0));
             let err_msg = match settings.language {
                 UiLanguage::En => "Install Microsoft Word or LibreOffice to convert documents.",
                 UiLanguage::ZhTw => "請先安裝 Microsoft Word 或 LibreOffice 以進行轉檔。",
             };
             for item in items {
-                let _ = tx.send(ProgressEvent::Finished {
+                emit(ProgressEvent::Finished {
                     id: item.id,
                     status: ItemStatus::Error,
-                    output_path: None,
                     duration_ms: 0,
                     message: err_msg.to_string(),
                 });
@@ -420,7 +526,7 @@ pub fn run_batch_conversion(
         }
     }
 
-    let _ = tx.send(ProgressEvent::BatchComplete {
+    emit(ProgressEvent::BatchComplete {
         cancelled: cancel_flag.load(Ordering::Relaxed),
     });
 }
@@ -430,7 +536,7 @@ fn run_word_com_batch(
     output_root: &Path,
     settings: &BatchSettings,
     cancel_flag: &Arc<AtomicBool>,
-    tx: &Sender<ProgressEvent>,
+    emit: &impl Fn(ProgressEvent),
 ) {
     let ps_script = r#"
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
@@ -451,6 +557,7 @@ try {
 Write-Output "READY"
 [Console]::Out.Flush()
 
+$processed = 0
 while ($null -ne ($line = [Console]::In.ReadLine())) {
     if ($line -eq "__QUIT__") { break }
     $parts = $line -split "`t", 2
@@ -475,6 +582,11 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
             try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($doc) | Out-Null } catch {}
         }
         Write-Output ("ERR|" + $_.Exception.Message.Replace("`r", " ").Replace("`n", " "))
+    }
+    $processed++
+    if ($processed % 15 -eq 0) {
+        [GC]::Collect()
+        [GC]::WaitForPendingFinalizers()
     }
     [Console]::Out.Flush()
 }
@@ -502,10 +614,9 @@ if ($null -ne $word) {
 
     let Ok(mut child) = cmd.spawn() else {
         for item in items {
-            let _ = tx.send(ProgressEvent::Finished {
+            emit(ProgressEvent::Finished {
                 id: item.id,
                 status: ItemStatus::Error,
-                output_path: None,
                 duration_ms: 0,
                 message: "Unable to start PowerShell Word automation host.".to_string(),
             });
@@ -526,10 +637,9 @@ if ($null -ne $word) {
             .unwrap_or("Failed to initialize Microsoft Word COM session.")
             .to_string();
         for item in items {
-            let _ = tx.send(ProgressEvent::Finished {
+            emit(ProgressEvent::Finished {
                 id: item.id,
                 status: ItemStatus::Error,
-                output_path: None,
                 duration_ms: 0,
                 message: err_msg.clone(),
             });
@@ -550,10 +660,9 @@ if ($null -ne $word) {
             settings.mirror_subfolders,
             settings.conflict_policy,
         ) else {
-            let _ = tx.send(ProgressEvent::Finished {
+            emit(ProgressEvent::Finished {
                 id: item.id,
                 status: ItemStatus::Skipped,
-                output_path: None,
                 duration_ms: 0,
                 message: String::new(),
             });
@@ -562,10 +671,9 @@ if ($null -ne $word) {
 
         if let Some(parent) = target_pdf.parent() {
             if let Err(err) = fs::create_dir_all(parent) {
-                let _ = tx.send(ProgressEvent::Finished {
+                emit(ProgressEvent::Finished {
                     id: item.id,
                     status: ItemStatus::Error,
-                    output_path: None,
                     duration_ms: 0,
                     message: format!("Cannot create folder: {err}"),
                 });
@@ -573,7 +681,7 @@ if ($null -ne $word) {
             }
         }
 
-        let _ = tx.send(ProgressEvent::Started { id: item.id });
+        emit(ProgressEvent::Started { id: item.id });
         let start = Instant::now();
 
         let src_abs = fs::canonicalize(&item.source_path).unwrap_or_else(|_| item.source_path.clone());
@@ -581,10 +689,9 @@ if ($null -ne $word) {
         let dst_str = target_pdf.to_string_lossy().to_string();
 
         if writeln!(stdin, "{src_str}\t{dst_str}").is_err() || stdin.flush().is_err() {
-            let _ = tx.send(ProgressEvent::Finished {
+            emit(ProgressEvent::Finished {
                 id: item.id,
                 status: ItemStatus::Error,
-                output_path: None,
                 duration_ms: start.elapsed().as_millis() as u64,
                 message: "Word automation pipe disconnected.".to_string(),
             });
@@ -593,10 +700,9 @@ if ($null -ne $word) {
 
         let mut resp = String::new();
         if reader.read_line(&mut resp).is_err() {
-            let _ = tx.send(ProgressEvent::Finished {
+            emit(ProgressEvent::Finished {
                 id: item.id,
                 status: ItemStatus::Error,
-                output_path: None,
                 duration_ms: start.elapsed().as_millis() as u64,
                 message: "No response from Microsoft Word.".to_string(),
             });
@@ -606,10 +712,9 @@ if ($null -ne $word) {
         let elapsed = start.elapsed().as_millis() as u64;
         let trimmed = resp.trim();
         if trimmed == "OK" {
-            let _ = tx.send(ProgressEvent::Finished {
+            emit(ProgressEvent::Finished {
                 id: item.id,
                 status: ItemStatus::Done,
-                output_path: Some(target_pdf),
                 duration_ms: elapsed,
                 message: String::new(),
             });
@@ -618,10 +723,9 @@ if ($null -ne $word) {
                 .strip_prefix("ERR|")
                 .unwrap_or("Word export failed")
                 .to_string();
-            let _ = tx.send(ProgressEvent::Finished {
+            emit(ProgressEvent::Finished {
                 id: item.id,
                 status: ItemStatus::Error,
-                output_path: None,
                 duration_ms: elapsed,
                 message: msg,
             });
@@ -640,160 +744,156 @@ fn run_libreoffice_batch(
     output_root: &Path,
     settings: &BatchSettings,
     cancel_flag: &Arc<AtomicBool>,
-    tx: &Sender<ProgressEvent>,
+    emit: &(impl Fn(ProgressEvent) + Send + Sync),
 ) {
-    let worker_counter = Arc::new(AtomicUsize::new(1));
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(settings.worker_threads.max(1))
-        .build();
+    let queue = Mutex::new(items.iter().cloned().collect::<VecDeque<_>>());
+    let worker_counter = AtomicUsize::new(1);
+    let worker_count = settings.worker_threads.clamp(1, 4).min(items.len().max(1));
 
-    let run_fn = || {
-        items.par_iter().for_each(|item| {
-            if cancel_flag.load(Ordering::Relaxed) {
-                return;
-            }
-
-            let Some(target_pdf) = resolve_output_pdf_path(
-                item,
-                output_root,
-                settings.mirror_subfolders,
-                settings.conflict_policy,
-            ) else {
-                let _ = tx.send(ProgressEvent::Finished {
-                    id: item.id,
-                    status: ItemStatus::Skipped,
-                    output_path: None,
-                    duration_ms: 0,
-                    message: String::new(),
-                });
-                return;
-            };
-
-            if let Some(parent) = target_pdf.parent() {
-                if let Err(err) = fs::create_dir_all(parent) {
-                    let _ = tx.send(ProgressEvent::Finished {
-                        id: item.id,
-                        status: ItemStatus::Error,
-                        output_path: None,
-                        duration_ms: 0,
-                        message: format!("Cannot create folder: {err}"),
-                    });
-                    return;
+    std::thread::scope(|scope| {
+        for _ in 0..worker_count {
+            scope.spawn(|| loop {
+                if cancel_flag.load(Ordering::Relaxed) {
+                    break;
                 }
-            }
+                let next_item = {
+                    let mut guard = queue.lock().unwrap();
+                    guard.pop_front()
+                };
+                let Some(item) = next_item else {
+                    break;
+                };
 
-            let _ = tx.send(ProgressEvent::Started { id: item.id });
-            let start = Instant::now();
+                let Some(target_pdf) = resolve_output_pdf_path(
+                    &item,
+                    output_root,
+                    settings.mirror_subfolders,
+                    settings.conflict_policy,
+                ) else {
+                    emit(ProgressEvent::Finished {
+                        id: item.id,
+                        status: ItemStatus::Skipped,
+                        duration_ms: 0,
+                        message: String::new(),
+                    });
+                    continue;
+                };
 
-            let job_id = worker_counter.fetch_add(1, Ordering::Relaxed);
-            let temp_root = std::env::temp_dir().join(format!(
-                "docxdrop_{}_{}",
-                std::process::id(),
-                job_id
-            ));
-            let profile_dir = temp_root.join("lo_profile");
-            let temp_out_dir = temp_root.join("out");
-
-            if let Err(err) = fs::create_dir_all(&profile_dir).and_then(|_| fs::create_dir_all(&temp_out_dir)) {
-                let _ = tx.send(ProgressEvent::Finished {
-                    id: item.id,
-                    status: ItemStatus::Error,
-                    output_path: None,
-                    duration_ms: start.elapsed().as_millis() as u64,
-                    message: format!("Temp workspace error: {err}"),
-                });
-                return;
-            }
-
-            let profile_url = path_to_file_url(&profile_dir);
-            let mut cmd = Command::new(soffice);
-            cmd.arg("--headless")
-                .arg("--norestore")
-                .arg("--nolockcheck")
-                .arg(format!("-env:UserInstallation={profile_url}"))
-                .arg("--convert-to")
-                .arg("pdf")
-                .arg("--outdir")
-                .arg(&temp_out_dir)
-                .arg(&item.source_path);
-            #[cfg(windows)]
-            cmd.creation_flags(CREATE_NO_WINDOW);
-
-            let result = cmd.output();
-            let elapsed = start.elapsed().as_millis() as u64;
-
-            match result {
-                Ok(output) if output.status.success() => {
-                    let stem = item
-                        .source_path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("document");
-                    let generated_pdf = temp_out_dir.join(format!("{stem}.pdf"));
-
-                    if generated_pdf.exists() {
-                        if let Err(err) = move_file_replacing(&generated_pdf, &target_pdf) {
-                            let _ = tx.send(ProgressEvent::Finished {
-                                id: item.id,
-                                status: ItemStatus::Error,
-                                output_path: None,
-                                duration_ms: elapsed,
-                                message: format!("Failed writing PDF: {err}"),
-                            });
-                        } else {
-                            let _ = tx.send(ProgressEvent::Finished {
-                                id: item.id,
-                                status: ItemStatus::Done,
-                                output_path: Some(target_pdf),
-                                duration_ms: elapsed,
-                                message: String::new(),
-                            });
-                        }
-                    } else {
-                        let _ = tx.send(ProgressEvent::Finished {
+                if let Some(parent) = target_pdf.parent() {
+                    if let Err(err) = fs::create_dir_all(parent) {
+                        emit(ProgressEvent::Finished {
                             id: item.id,
                             status: ItemStatus::Error,
-                            output_path: None,
+                            duration_ms: 0,
+                            message: format!("Cannot create folder: {err}"),
+                        });
+                        continue;
+                    }
+                }
+
+                emit(ProgressEvent::Started { id: item.id });
+                let start = Instant::now();
+
+                let job_id = worker_counter.fetch_add(1, Ordering::Relaxed);
+                let temp_root = std::env::temp_dir().join(format!(
+                    "docxdrop_{}_{}",
+                    std::process::id(),
+                    job_id
+                ));
+                let profile_dir = temp_root.join("lo_profile");
+                let temp_out_dir = temp_root.join("out");
+
+                if let Err(err) =
+                    fs::create_dir_all(&profile_dir).and_then(|_| fs::create_dir_all(&temp_out_dir))
+                {
+                    emit(ProgressEvent::Finished {
+                        id: item.id,
+                        status: ItemStatus::Error,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        message: format!("Temp workspace error: {err}"),
+                    });
+                    continue;
+                }
+
+                let profile_url = path_to_file_url(&profile_dir);
+                let mut cmd = Command::new(soffice);
+                cmd.arg("--headless")
+                    .arg("--norestore")
+                    .arg("--nolockcheck")
+                    .arg(format!("-env:UserInstallation={profile_url}"))
+                    .arg("--convert-to")
+                    .arg("pdf")
+                    .arg("--outdir")
+                    .arg(&temp_out_dir)
+                    .arg(&item.source_path);
+                #[cfg(windows)]
+                cmd.creation_flags(CREATE_NO_WINDOW);
+
+                let result = cmd.output();
+                let elapsed = start.elapsed().as_millis() as u64;
+
+                match result {
+                    Ok(output) if output.status.success() => {
+                        let stem = item
+                            .source_path
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("document");
+                        let generated_pdf = temp_out_dir.join(format!("{stem}.pdf"));
+
+                        if generated_pdf.exists() {
+                            if let Err(err) = move_file_replacing(&generated_pdf, &target_pdf) {
+                                emit(ProgressEvent::Finished {
+                                    id: item.id,
+                                    status: ItemStatus::Error,
+                                    duration_ms: elapsed,
+                                    message: format!("Failed writing PDF: {err}"),
+                                });
+                            } else {
+                                emit(ProgressEvent::Finished {
+                                    id: item.id,
+                                    status: ItemStatus::Done,
+                                    duration_ms: elapsed,
+                                    message: String::new(),
+                                });
+                            }
+                        } else {
+                            emit(ProgressEvent::Finished {
+                                id: item.id,
+                                status: ItemStatus::Error,
+                                duration_ms: elapsed,
+                                message: "LibreOffice did not produce a PDF file.".to_string(),
+                            });
+                        }
+                    }
+                    Ok(output) => {
+                        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                        let msg = if stderr.is_empty() {
+                            format!("LibreOffice exited with code {}", output.status)
+                        } else {
+                            stderr
+                        };
+                        emit(ProgressEvent::Finished {
+                            id: item.id,
+                            status: ItemStatus::Error,
                             duration_ms: elapsed,
-                            message: "LibreOffice did not produce a PDF file.".to_string(),
+                            message: msg,
+                        });
+                    }
+                    Err(err) => {
+                        emit(ProgressEvent::Finished {
+                            id: item.id,
+                            status: ItemStatus::Error,
+                            duration_ms: elapsed,
+                            message: format!("Failed to start LibreOffice: {err}"),
                         });
                     }
                 }
-                Ok(output) => {
-                    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                    let msg = if stderr.is_empty() {
-                        format!("LibreOffice exited with code {}", output.status)
-                    } else {
-                        stderr
-                    };
-                    let _ = tx.send(ProgressEvent::Finished {
-                        id: item.id,
-                        status: ItemStatus::Error,
-                        output_path: None,
-                        duration_ms: elapsed,
-                        message: msg,
-                    });
-                }
-                Err(err) => {
-                    let _ = tx.send(ProgressEvent::Finished {
-                        id: item.id,
-                        status: ItemStatus::Error,
-                        output_path: None,
-                        duration_ms: elapsed,
-                        message: format!("Failed to start LibreOffice: {err}"),
-                    });
-                }
-            }
 
-            let _ = fs::remove_dir_all(&temp_root);
-        });
-    };
-
-    if let Ok(pool) = pool {
-        pool.install(run_fn);
-    } else {
-        run_fn();
-    }
+                let _ = fs::remove_dir_all(&temp_root);
+            });
+        }
+    });
 }
 
 fn move_file_replacing(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -860,7 +960,6 @@ mod tests {
             relative_subdir: PathBuf::from("Q4"),
             size_bytes: 1024,
             status: ItemStatus::Queued,
-            output_path: None,
             duration_ms: None,
             message: String::new(),
         };
@@ -888,7 +987,6 @@ mod tests {
             relative_subdir: PathBuf::new(),
             size_bytes: 512,
             status: ItemStatus::Queued,
-            output_path: None,
             duration_ms: None,
             message: String::new(),
         };

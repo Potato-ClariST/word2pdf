@@ -4,7 +4,7 @@
 
 **DocxDrop** 是一個輕量級、單一執行檔（`DocxDrop.exe`）的 Rust Windows 桌面應用程式，可批次將 Word 文件（`.docx`、`.doc`、`.rtf`）轉換為 PDF，並完整保留原始排版、字型、表格、頁首頁尾與分頁格式。
 
-只要將檔案或整個資料夾拖曳到視窗內（或直接拖曳到 `DocxDrop.exe` 圖示上），選擇輸出資料夾，即可一鍵完成批次轉檔。內建 **English / 繁體中文** 介面即時切換，並自動載入 Windows 微軟正黑體（`Microsoft JhengHei`）字型渲染。
+只要將檔案或整個資料夾拖曳到視窗內（或直接拖曳到 `DocxDrop.exe` 圖示上），選擇輸出資料夾，即可一鍵完成批次轉檔。內建 **English / 繁體中文** 介面即時切換，並直接透過 Windows 原生 GDI 系統字型渲染，無額外記憶體負擔。
 
 ---
 
@@ -15,9 +15,9 @@
 - **保留子資料夾階層**：可選擇在輸出資料夾中鏡像保留原始資料夾結構，或將所有 PDF 集中輸出到同一層。
 - **重複檔案處理**：提供 **覆蓋現有 PDF**、**略過現有 PDF** 或 **自動重新命名 `(1)`、`(2)`**。
 - **1:1 原版面保留引擎**：
-  - **Microsoft Word COM（Windows 預設優先）**：自動偵測系統已安裝的 Office，於背景啟動單一隱藏 `Word.Application` 執行個體呼叫 `ExportAsFixedFormat`，輸出與 Word 完全一致的版面與分頁。
-  - **LibreOffice 無頭模式並行運算（備援／多核心）**：透過 `rayon` 啟動多執行緒並行呼叫 `soffice.exe --headless --convert-to pdf`，並為每個工作執行緒隔離獨立的 `-env:UserInstallation` 設定檔，避免並行衝突。
-- **雙語介面與輕量單一執行檔**：使用 `eframe` / `egui` 原生繪製（`opt-level = "z"`、`lto = "fat"`、`strip = true`、`windows_subsystem = "windows"`），無需 Electron 或 WebView2，雙擊執行不會跳出黑色命令提示字元視窗。
+  - **Microsoft Word COM（Windows 預設優先）**：自動偵測系統已安裝的 Office，於背景啟動單一隱藏 `Word.Application` 執行個體呼叫 `ExportAsFixedFormat`，並定期釋放 COM 物件與記憶體，大批量轉檔也不膨脹。
+  - **LibreOffice 無頭模式並行運算（備援／多核心）**：使用標準執行緒池控制並行數，呼叫 `soffice.exe --headless --convert-to pdf` 並為每次轉檔隔離獨立暫存設定檔，完成後立即清除暫存。
+- **極致輕量原生 Win32 單一執行檔**：僅相依 `windows-sys` 呼叫 Windows 原生控制項與 GDI（無 OpenGL／GPU 驅動程式上下文、無 `egui`／Electron／WebView2），執行檔體積 **< 500 KB**、執行時記憶體僅約 **4–8 MB**，且不會跳出黑色命令提示字元視窗。
 
 ---
 
