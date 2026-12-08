@@ -1,17 +1,9 @@
-use std::env;
-use std::path::Path;
-
 fn main() {
-    println!("cargo:rerun-if-changed=docxdrop.exe.manifest");
     println!("cargo:rerun-if-changed=build.rs");
 
-    if env::var("TARGET").unwrap_or_default().ends_with("windows-msvc") {
-        if let Ok(manifest) = Path::new("docxdrop.exe.manifest").canonicalize() {
-            println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
-            println!(
-                "cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}",
-                manifest.display()
-            );
-        }
+    #[cfg(windows)]
+    if std::env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        use embed_manifest::{embed_manifest, new_manifest};
+        embed_manifest(new_manifest("DocxDrop")).expect("unable to embed Windows manifest");
     }
 }

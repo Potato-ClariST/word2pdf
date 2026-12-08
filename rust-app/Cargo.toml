@@ -17,6 +17,9 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(windows)'.build-dependencies]
+embed-manifest = "1"
+
 [profile.release]
 opt-level = "z"
 lto = "fat"

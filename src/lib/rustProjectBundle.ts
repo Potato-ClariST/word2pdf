@@ -1,6 +1,5 @@
 import JSZip from 'jszip';
 import buildRsTemplate from '../../rust-app/build.rs?raw';
-import manifestTemplate from '../../rust-app/docxdrop.exe.manifest?raw';
 import converterRsTemplate from '../../rust-app/src/converter.rs?raw';
 import mainRsTemplate from '../../rust-app/src/main.rs?raw';
 import rootReadmeTemplate from '../../README.md?raw';
@@ -74,6 +73,9 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
+[target.'cfg(windows)'.build-dependencies]
+embed-manifest = "1"
+
 ${releaseBlock}
 `;
 }
@@ -119,11 +121,6 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
-      - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust-app
-
       - name: Run unit tests
         run: cargo test --verbose
 
@@ -146,7 +143,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true'
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: \${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v0.1.0-build.{0}', github.run_number) }}
@@ -154,6 +151,11 @@ jobs:
           generate_release_notes: true
           files: dist-exe/${exeBase}.exe
 `;
+}
+
+export function generateBuildRs(cfg: ExeConfig): string {
+  const exeBase = sanitizeExeName(cfg.exeName);
+  return buildRsTemplate.replace('new_manifest("DocxDrop")', `new_manifest("${exeBase}")`);
 }
 
 export function generateConverterRs(cfg: ExeConfig): string {
@@ -199,13 +201,7 @@ export function getBundleFiles(cfg: ExeConfig): BundleFile[] {
       path: 'rust-app/build.rs',
       label: 'build.rs',
       language: 'rust',
-      content: buildRsTemplate,
-    },
-    {
-      path: 'rust-app/docxdrop.exe.manifest',
-      label: 'exe.manifest',
-      language: 'yaml',
-      content: manifestTemplate,
+      content: generateBuildRs(cfg),
     },
     {
       path: 'rust-app/src/main.rs',

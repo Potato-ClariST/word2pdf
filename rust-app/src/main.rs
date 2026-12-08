@@ -1144,7 +1144,7 @@ mod win_app {
                 hInstance: h_instance,
                 hIcon: ptr::null_mut(),
                 hCursor: LoadCursorW(ptr::null_mut(), IDC_ARROW),
-                hbrBackground: (COLOR_WINDOW + 1) as HBRUSH,
+                hbrBackground: ((COLOR_WINDOW + 1) as usize) as HBRUSH,
                 lpszMenuName: ptr::null(),
                 lpszClassName: class_name.as_ptr(),
                 hIconSm: ptr::null_mut(),
