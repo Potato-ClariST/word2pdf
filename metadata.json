@@ -1,0 +1,6 @@
+{
+  "name": "DocxDrop — Rust Batch Word-to-PDF Release Studio",
+  "description": "Lightweight native Rust desktop .exe for drag-and-drop batch Word-to-PDF conversion with automated GitHub Actions Windows release builds.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,20 @@
+[package]
+name = "docxdrop"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight drag-and-drop batch Word-to-PDF converter preserving original formatting and layout"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "persistence", "wayland", "x11"] }
+rfd = "0.15"
+serde = { version = "1.0", features = ["derive"] }
+walkdir = "2.5"
+rayon = "1.10"
+crossbeam-channel = "0.5"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
