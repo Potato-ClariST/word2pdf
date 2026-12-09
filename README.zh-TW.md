@@ -10,10 +10,10 @@
 
 ## 下載主程式（`v0.1.0`）
 
-**➡️ [立即下載 `DocxDrop.exe`（Windows x64 最新發行版）](https://github.com/YOUR_USERNAME/word2pdf/releases/latest/download/DocxDrop.exe)**
+**➡️ [立即下載 `DocxDrop.exe`（Windows x64 最新發行版）](https://github.com/Potato-ClariST/word2pdf/releases/latest/download/DocxDrop.exe)**
 
-- **`v0.1.0` 發行版直接下載：** [`DocxDrop.exe`](https://github.com/YOUR_USERNAME/word2pdf/releases/download/v0.1.0/DocxDrop.exe)
-- **查看所有發行版本：** [GitHub Releases](https://github.com/YOUR_USERNAME/word2pdf/releases)
+- **`v0.1.0` 發行版直接下載：** [`DocxDrop.exe`](https://github.com/Potato-ClariST/word2pdf/releases/download/v0.1.0/DocxDrop.exe)
+- **查看所有發行版本：** [GitHub Releases](https://github.com/Potato-ClariST/word2pdf/releases)
 
 > 直接點擊上方連結即可下載 `DocxDrop.exe` 單一執行檔並雙擊執行，無需安裝 Rust 編譯環境或任何安裝程式；您的電腦僅需有 **Microsoft Word** 或 **LibreOffice** 即可轉檔。
 

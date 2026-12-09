@@ -10,10 +10,10 @@ Drag and drop files or entire folders onto the app window—or directly onto `Do
 
 ## Download (`v0.1.0`)
 
-**➡️ [Download `DocxDrop.exe` (Latest Windows x64 Release)](https://github.com/YOUR_USERNAME/word2pdf/releases/latest/download/DocxDrop.exe)**
+**➡️ [Download `DocxDrop.exe` (Latest Windows x64 Release)](https://github.com/Potato-ClariST/word2pdf/releases/latest/download/DocxDrop.exe)**
 
-- **Direct `v0.1.0` Binary:** [`DocxDrop.exe`](https://github.com/YOUR_USERNAME/word2pdf/releases/download/v0.1.0/DocxDrop.exe)
-- **All Releases & Release Notes:** [GitHub Releases](https://github.com/YOUR_USERNAME/word2pdf/releases)
+- **Direct `v0.1.0` Binary:** [`DocxDrop.exe`](https://github.com/Potato-ClariST/word2pdf/releases/download/v0.1.0/DocxDrop.exe)
+- **All Releases & Release Notes:** [GitHub Releases](https://github.com/Potato-ClariST/word2pdf/releases)
 
 > Just click the link above to download `DocxDrop.exe` directly and double-click to run—no Rust toolchain or installer required. Your PC only needs **Microsoft Word** or **LibreOffice** installed to render the PDFs.
 

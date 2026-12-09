@@ -11,8 +11,8 @@ An ultra-lightweight, single-binary pure Win32 Rust desktop application (`window
 
 ## Download `DocxDrop.exe` (`v0.1.0`)
 
-- **Direct Download (Latest Release):** [`DocxDrop.exe`](https://github.com/YOUR_USERNAME/word2pdf/releases/latest/download/DocxDrop.exe)
-- **All Releases:** [GitHub Releases](https://github.com/YOUR_USERNAME/word2pdf/releases)
+- **Direct Download (Latest Release):** [`DocxDrop.exe`](https://github.com/Potato-ClariST/word2pdf/releases/latest/download/DocxDrop.exe)
+- **All Releases:** [GitHub Releases](https://github.com/Potato-ClariST/word2pdf/releases)
 
 ## How GitHub Actions Builds Releases
 
