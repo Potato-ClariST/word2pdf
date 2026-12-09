@@ -11,6 +11,7 @@ export type AppLang = 'En' | 'ZhTw';
 
 export interface ExeConfig {
   exeName: string;
+  githubRepo: string;
   defaultEngine: EngineMode;
   mirrorSubfolders: boolean;
   defaultConflict: ConflictMode;
@@ -21,6 +22,7 @@ export interface ExeConfig {
 
 export const DEFAULT_EXE_CONFIG: ExeConfig = {
   exeName: 'DocxDrop',
+  githubRepo: '',
   defaultEngine: 'Auto',
   mirrorSubfolders: true,
   defaultConflict: 'Overwrite',
@@ -96,10 +98,15 @@ on:
       - "v*"
   workflow_dispatch:
     inputs:
-      publish_release:
-        description: "Also publish a GitHub Release"
+      release_tag:
+        description: "Release tag to create or update (default: v0.1.0)"
         required: false
-        default: false
+        default: "v0.1.0"
+        type: string
+      publish_release:
+        description: "Publish to GitHub Releases"
+        required: false
+        default: true
         type: boolean
 
 permissions:
@@ -116,6 +123,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -136,6 +145,26 @@ jobs:
           Copy-Item "rust-app/target/x86_64-pc-windows-msvc/release/${crateName}.exe" "dist-exe/${exeBase}.exe"
           Get-Item "dist-exe/${exeBase}.exe" | Select-Object Name, Length
 
+      - name: Determine release tag
+        id: release_meta
+        shell: pwsh
+        working-directory: .
+        run: |
+          if ("\${{ github.ref }}".StartsWith("refs/tags/v")) {
+            $tag = "\${{ github.ref_name }}"
+          } elseif ("\${{ github.event_name }}" -eq "workflow_dispatch" -and -not [string]::IsNullOrWhiteSpace("\${{ inputs.release_tag }}")) {
+            $tag = "\${{ inputs.release_tag }}".Trim()
+          } else {
+            $existing = git tag -l "v*" --sort=-v:refname
+            $firstTag = ($existing | Select-Object -First 1)
+            if ([string]::IsNullOrWhiteSpace($firstTag)) {
+              $tag = "v0.1.0"
+            } else {
+              $tag = $firstTag.Trim()
+            }
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Upload ${exeBase}.exe workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -144,13 +173,40 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.publish_release == true)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: \${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v0.1.0-build.{0}', github.run_number) }}
-          name: ${exeBase} Windows Release
+          tag_name: \${{ steps.release_meta.outputs.tag }}
+          name: ${exeBase} \${{ steps.release_meta.outputs.tag }}
+          make_latest: true
           generate_release_notes: true
           files: dist-exe/${exeBase}.exe
+
+      - name: Sync README download links with repository URL
+        if: startsWith(github.ref, 'refs/heads/')
+        continue-on-error: true
+        shell: pwsh
+        working-directory: .
+        run: |
+          $repo = "\${{ github.repository }}"
+          $changed = $false
+          foreach ($file in @("README.md", "README.zh-TW.md", "rust-app/README.md")) {
+            if (Test-Path $file) {
+              $content = Get-Content $file -Raw -Encoding utf8
+              if ($content.Contains("YOUR_USERNAME/word2pdf")) {
+                $updated = $content.Replace("YOUR_USERNAME/word2pdf", $repo)
+                Set-Content -Path $file -Value $updated -Encoding utf8 -NoNewline
+                $changed = $true
+              }
+            }
+          }
+          if ($changed) {
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md README.zh-TW.md rust-app/README.md
+            git commit -m "docs: link README directly to GitHub Releases [skip ci]"
+            git push
+          }
 `;
 }
 
@@ -182,6 +238,23 @@ export function generateMainRs(cfg: ExeConfig): string {
     .replaceAll('"DocxDrop — Word 批次轉 PDF"', `"${exeTitle} — Word 批次轉 PDF"`)
     .replaceAll('"DocxDrop · Batch Word to PDF"', `"${exeTitle} · Batch Word to PDF"`)
     .replaceAll('"DocxDrop · Word 批次轉 PDF"', `"${exeTitle} · Word 批次轉 PDF"`);
+}
+
+export function generateReadme(template: string, cfg: ExeConfig): string {
+  const exeBase = sanitizeExeName(cfg.exeName);
+  const cleanedRepo = cfg.githubRepo
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/^\/+|\/+$/g, '');
+  let out = template;
+  if (cleanedRepo.includes('/')) {
+    out = out.replaceAll('YOUR_USERNAME/word2pdf', cleanedRepo);
+  }
+  if (exeBase !== 'DocxDrop') {
+    out = out.replaceAll('DocxDrop.exe', `${exeBase}.exe`);
+  }
+  return out;
 }
 
 export function getBundleFiles(cfg: ExeConfig): BundleFile[] {
@@ -220,13 +293,13 @@ export function getBundleFiles(cfg: ExeConfig): BundleFile[] {
       path: 'README.md',
       label: 'README.md',
       language: 'markdown',
-      content: rootReadmeTemplate,
+      content: generateReadme(rootReadmeTemplate, cfg),
     },
     {
       path: 'README.zh-TW.md',
       label: 'README.zh-TW.md',
       language: 'markdown',
-      content: zhReadmeTemplate,
+      content: generateReadme(zhReadmeTemplate, cfg),
     },
   ];
 }

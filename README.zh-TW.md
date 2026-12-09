@@ -8,6 +8,17 @@
 
 ---
 
+## 下載主程式（`v0.1.0`）
+
+**➡️ [立即下載 `DocxDrop.exe`（Windows x64 最新發行版）](https://github.com/YOUR_USERNAME/word2pdf/releases/latest/download/DocxDrop.exe)**
+
+- **`v0.1.0` 發行版直接下載：** [`DocxDrop.exe`](https://github.com/YOUR_USERNAME/word2pdf/releases/download/v0.1.0/DocxDrop.exe)
+- **查看所有發行版本：** [GitHub Releases](https://github.com/YOUR_USERNAME/word2pdf/releases)
+
+> 直接點擊上方連結即可下載 `DocxDrop.exe` 單一執行檔並雙擊執行，無需安裝 Rust 編譯環境或任何安裝程式；您的電腦僅需有 **Microsoft Word** 或 **LibreOffice** 即可轉檔。
+
+---
+
 ## 主要功能
 
 - **原生拖曳匯入**：一次拖入數十或數百份 Word 文件或巢狀資料夾（自動略過 `~$` 暫存鎖定檔）。
@@ -21,24 +32,19 @@
 
 ---
 
-## 透過 GitHub Actions 下載 `DocxDrop.exe`
+## 透過 GitHub Actions 自動建置與發布
 
-您**不需要**在自己的 Windows 電腦上安裝 Rust 編譯環境即可取得執行檔。
+您**不需要**在 Windows 電腦上安裝 Rust 編譯環境即可產生執行檔：
 
-### 方法一：從每次建置的工作流程產物下載
-1. 將此儲存庫推送至 GitHub（或至 **Actions** 分頁手動觸發 **Build Windows Release EXE** 的 **Run workflow**）。
-2. 點開已完成的工作流程執行紀錄。
-3. 在下方 **Artifacts** 區塊下載 **`DocxDrop-Windows-x64`** 並解壓縮取得 `DocxDrop.exe`。
-
-### 方法二：發布版本號至 GitHub Releases
-推送 `v*` 標籤後，GitHub Actions 會自動編譯並將 `DocxDrop.exe` 附加至 **Releases** 頁面：
+1. 將此儲存庫推送至 `main` 或 `master` 分支（或至 **Actions** 分頁手動執行 **Build Windows Release EXE** 的 **Run workflow**）。
+2. `windows-latest` 雲端執行器會自動執行 `cargo test`、編譯精簡版 `DocxDrop.exe`，並自動建立／更新 **`v0.1.0` GitHub Release**（同時於工作流程 **Artifacts** 附上 `DocxDrop-Windows-x64`）。
+3. 首次推送至 `main`／`master` 時，工作流程還會自動將本 README 內的下載連結替換為您的 GitHub 儲存庫網址。
+4. 未來若要發布新版本（例如 `v0.2.0`），只需推送新的版本標籤：
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
-
-> **Windows 執行環境需求：** 您的電腦僅需安裝 **Microsoft Word** 或 **LibreOffice** 其中之一即可轉檔。
 
 ---
 
@@ -61,7 +67,7 @@ git push origin v0.1.0
 │   ├── Cargo.toml
 │   ├── README.md
 │   └── src/
-│       ├── main.rs        # egui/eframe 視窗介面、中文字型載入、拖曳與進度顯示
+│       ├── main.rs        # 原生 Win32 GDI 視窗介面、拖曳與進度顯示
 │       └── converter.rs   # Word COM 與平行 LibreOffice 轉檔引擎及單元測試
 └── src/                   # 伴隨式網頁打包器與互動式視窗預覽
 ```

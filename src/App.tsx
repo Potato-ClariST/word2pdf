@@ -72,6 +72,13 @@ export default function App() {
 
   const bundleFiles = useMemo(() => getBundleFiles(config), [config]);
   const exeBase = sanitizeExeName(config.exeName);
+  const cleanedRepo = config.githubRepo
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/^\/+|\/+$/g, '');
+  const releaseRepoSlug = cleanedRepo.includes('/') ? cleanedRepo : 'YOUR_USERNAME/word2pdf';
+  const directDownloadUrl = `https://github.com/${releaseRepoSlug}/releases/latest/download/${exeBase}.exe`;
   const releaseTagCommand = 'git tag v0.1.0 && git push origin v0.1.0';
   const isZh = uiLang === 'ZhTw';
 
@@ -303,22 +310,24 @@ export default function App() {
                       {isZh ? '02 · 雲端自動編譯' : '02 · Cloud Compilation'}
                     </div>
                     <div className="text-sm font-semibold text-slate-900">
-                      {isZh ? 'Windows 自動建置' : 'Automatic Windows Build'}
+                      {isZh ? 'Windows 自動發布 v0.1.0' : 'Auto-Publish v0.1.0 Release'}
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">
                       {isZh ? (
                         <>
-                          每次推送至 <span className="font-mono">main</span> 或手動執行{' '}
-                          <span className="font-mono">Run workflow</span> 都會自動執行{' '}
-                          <span className="font-mono">cargo test</span> 並編譯{' '}
-                          <span className="font-mono">{exeBase}.exe</span>。
+                          推送至 <span className="font-mono">main</span> 或執行{' '}
+                          <span className="font-mono">Run workflow</span> 會執行{' '}
+                          <span className="font-mono">cargo test</span>、編譯{' '}
+                          <span className="font-mono">{exeBase}.exe</span> 並自動建立{' '}
+                          <span className="font-mono">v0.1.0</span> Release。
                         </>
                       ) : (
                         <>
-                          Every push to <span className="font-mono">main</span> or manual{' '}
+                          Pushing to <span className="font-mono">main</span> or running{' '}
                           <span className="font-mono">Run workflow</span> runs{' '}
-                          <span className="font-mono">cargo test</span> and compiles{' '}
-                          <span className="font-mono">{exeBase}.exe</span>.
+                          <span className="font-mono">cargo test</span>, builds{' '}
+                          <span className="font-mono">{exeBase}.exe</span>, and publishes{' '}
+                          <span className="font-mono">v0.1.0</span> automatically.
                         </>
                       )}
                     </p>
@@ -326,20 +335,21 @@ export default function App() {
 
                   <div className="p-4 border border-slate-200 rounded-lg space-y-1.5">
                     <div className="text-xs font-mono text-slate-500">
-                      {isZh ? '03 · 本機執行測試' : '03 · Run Locally'}
+                      {isZh ? '03 · README 一鍵下載' : '03 · Direct README Link'}
                     </div>
                     <div className="text-sm font-semibold text-slate-900">
-                      {isZh ? `下載 ${exeBase}.exe` : `Download ${exeBase}.exe`}
+                      {isZh ? `點擊下載 ${exeBase}.exe` : `One-Click ${exeBase}.exe`}
                     </div>
                     <p className="text-xs text-slate-600 leading-relaxed">
                       {isZh ? (
                         <>
-                          從 Actions 的 Artifacts 下載{' '}
-                          <span className="font-mono">{exeBase}-Windows-x64</span>，或推送版號標籤直接發布至 GitHub Releases。
+                          工作流程會自動將 README 中的下載連結指向您的 GitHub 儲存庫，訪客點擊即可直接下載最新{' '}
+                          <span className="font-mono">{exeBase}.exe</span>。
                         </>
                       ) : (
                         <>
-                          Grab <span className="font-mono">{exeBase}-Windows-x64</span> from Actions Artifacts, or push a tag to publish a GitHub Release asset.
+                          The runner syncs README links to your GitHub repo so visitors can click and download{' '}
+                          <span className="font-mono">{exeBase}.exe</span> straight from Releases.
                         </>
                       )}
                     </p>
@@ -347,10 +357,15 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
-                  <div className="text-xs text-slate-600">
-                    {isZh
-                      ? '選用指令：推送版本標籤以直接發布至 GitHub Releases：'
-                      : 'Optional tag command to publish directly to GitHub Releases:'}
+                  <div className="text-xs text-slate-600 space-y-0.5">
+                    <div>
+                      {isZh
+                        ? 'README 直接下載連結（推送至 main 後會自動替換為您的儲存庫）：'
+                        : 'Direct README release download URL (auto-synced to your repo on first push):'}
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-800 break-all">
+                      {directDownloadUrl}
+                    </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <code className="px-3 py-1.5 text-xs font-mono bg-slate-100 text-slate-800 rounded-md border border-slate-200">
@@ -405,6 +420,19 @@ export default function App() {
                       value={config.exeName}
                       onChange={(e) => setConfig({ ...config, exeName: e.target.value })}
                       placeholder="DocxDrop"
+                      className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-orange-700"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium text-slate-700">
+                      {isZh ? 'GitHub 儲存庫（選填，owner/repo）' : 'GitHub Repo (optional, owner/repo)'}
+                    </span>
+                    <input
+                      type="text"
+                      value={config.githubRepo}
+                      onChange={(e) => setConfig({ ...config, githubRepo: e.target.value })}
+                      placeholder="username/word2pdf"
                       className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-orange-700"
                     />
                   </label>

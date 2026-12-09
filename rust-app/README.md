@@ -9,9 +9,13 @@ An ultra-lightweight, single-binary pure Win32 Rust desktop application (`window
 - **Microsoft Word COM (Windows default when Office is installed)**: Runs a single invisible `Word.Application` background session calling `ExportAsFixedFormat` with periodic COM cleanup so fonts, tables, headers, footers, and pagination match Microsoft Word 1:1 without memory bloat.
 - **Parallel LibreOffice Headless (`soffice.exe`)**: Automatically used when Word is not installed (or manually selected), running bounded workers with isolated per-job `-env:UserInstallation` profiles cleaned up immediately after each file.
 
-## Get the Compiled `.exe` via GitHub Actions
+## Download `DocxDrop.exe` (`v0.1.0`)
 
-1. Push this repository to GitHub.
-2. Open the **Actions** tab and select **Build Windows Release EXE** (runs automatically on every push to `main`/`master` or manually via **Run workflow**).
-3. Download the `DocxDrop-Windows-x64` artifact and unzip `DocxDrop.exe` to run directly on your Windows machine.
-4. Pushing a version tag like `v0.1.0` also attaches `DocxDrop.exe` directly to a **GitHub Release**.
+- **Direct Download (Latest Release):** [`DocxDrop.exe`](https://github.com/YOUR_USERNAME/word2pdf/releases/latest/download/DocxDrop.exe)
+- **All Releases:** [GitHub Releases](https://github.com/YOUR_USERNAME/word2pdf/releases)
+
+## How GitHub Actions Builds Releases
+
+1. Push this repository to `main`/`master` (or run **Build Windows Release EXE** manually from the **Actions** tab).
+2. The `windows-latest` runner tests and builds `DocxDrop.exe` and automatically publishes **`v0.1.0`** to **GitHub Releases** (while syncing the download link in the README files).
+3. Pushing a newer tag like `v0.2.0` publishes a new versioned release automatically.

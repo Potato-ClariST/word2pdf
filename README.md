@@ -4,7 +4,18 @@
 
 A lightweight, single-binary Rust desktop application (`DocxDrop.exe`) for Windows that batch-converts Word documents (`.docx`, `.doc`, `.rtf`) into PDFs while preserving original formatting, fonts, tables, headers, and pagination.
 
-Drag and drop files or entire folders onto the app window—or directly onto `DocxDrop.exe`—choose your output folder, and convert in one click. Includes a built-in **English / 繁體中文** UI toggle with automatic Windows CJK font loading.
+Drag and drop files or entire folders onto the app window—or directly onto `DocxDrop.exe`—choose your output folder, and convert in one click. Includes a built-in **English / 繁體中文** UI toggle with native Windows CJK rendering.
+
+---
+
+## Download (`v0.1.0`)
+
+**➡️ [Download `DocxDrop.exe` (Latest Windows x64 Release)](https://github.com/YOUR_USERNAME/word2pdf/releases/latest/download/DocxDrop.exe)**
+
+- **Direct `v0.1.0` Binary:** [`DocxDrop.exe`](https://github.com/YOUR_USERNAME/word2pdf/releases/download/v0.1.0/DocxDrop.exe)
+- **All Releases & Release Notes:** [GitHub Releases](https://github.com/YOUR_USERNAME/word2pdf/releases)
+
+> Just click the link above to download `DocxDrop.exe` directly and double-click to run—no Rust toolchain or installer required. Your PC only needs **Microsoft Word** or **LibreOffice** installed to render the PDFs.
 
 ---
 
@@ -22,24 +33,19 @@ Drag and drop files or entire folders onto the app window—or directly onto `Do
 
 ---
 
-## Download `DocxDrop.exe` via GitHub Actions
+## Automated Release Builds via GitHub Actions
 
-You do **not** need Rust installed on your Windows machine to get the executable.
+You do **not** need Rust installed on your Windows machine to build or publish `DocxDrop.exe`:
 
-### Option A: Download from any build run
-1. Push this repository to GitHub (or trigger **Build Windows Release EXE** manually from the **Actions** tab via **Run workflow**).
-2. Open the completed workflow run in **Actions**.
-3. Under **Artifacts**, download **`DocxDrop-Windows-x64`** and extract `DocxDrop.exe`.
-
-### Option B: Publish a versioned GitHub Release
-Push a `v*` tag to build and attach `DocxDrop.exe` directly to a GitHub Release:
+1. Push this repository to `main` or `master` (or trigger **Build Windows Release EXE** manually from the **Actions** tab via **Run workflow**).
+2. The `windows-latest` runner automatically runs `cargo test`, builds the size-optimized `DocxDrop.exe`, and publishes **`v0.1.0`** to **GitHub Releases** (plus attaches `DocxDrop-Windows-x64` under workflow **Artifacts**).
+3. On the first push to `main`/`master`, the workflow also updates the download links in this README to match your GitHub repository URL automatically.
+4. For future releases (such as `v0.2.0`), push a new version tag:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
-
-> **Runtime requirement on Windows:** Your PC only needs **Microsoft Word** or **LibreOffice** installed to render the PDFs.
 
 ---
 
@@ -62,7 +68,7 @@ git push origin v0.1.0
 │   ├── Cargo.toml
 │   ├── README.md
 │   └── src/
-│       ├── main.rs        # egui/eframe window, drag-and-drop, progress UI
+│       ├── main.rs        # Native Win32 GDI window, drag-and-drop, progress UI
 │       └── converter.rs   # Word COM & parallel LibreOffice conversion engines + tests
 └── src/                   # Companion web packager & interactive window preview
 ```
